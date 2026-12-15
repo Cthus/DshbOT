@@ -26,6 +26,7 @@
 | 云浏览器 | 本轮已补 | `cloud/agent/browser.js`：持久化 Chromium profile、`dshbot_browser` 工具（view/goto/click/type/key/scroll/back/forward/reload/newTab/tab）、`requestTakeover` |
 | 浏览器接管界面 | 本轮已补 | Dot 设置可启用「云浏览器」；对话页右上角出现云浏览器入口，可看画面、接管、输入、交还；登录/验证码和危险提交前由 Agent 请求接管 |
 | 邮件收发 | 已有 | `cloud/service/mail.js`、`send_email`；本地虚拟邮箱可用于测试，自有域名/IMAP/SMTP 已有 |
+| 本地会话间通信 | 本轮已补 | `cloud/service/session-hub.js`、`local_sessions`；Dot 创建频道、向其他本地 DSH 会话发送协作消息，离线排队、失败重试，成员回复自动通知 Dot |
 | 定时任务 | 已有 | 每个 Dot 的每日例行任务；只处理一次提示，还没有任务级排队与自动续跑 |
 | 计划和进度 | 已有（v1） | `cloud/agent/tasks.js` 把每轮任务连同 DSH `todo/write` 计划、工具调用步骤、状态和最终回复存进 `state.json`；活动面板可直接展开 |
 | 任务结果和证据 | 已有（v1） | 任务记录保存工具名、成功/失败、耗时、计划项、最终回复和错误；不保存原始工具参数和页面/邮件正文 |

@@ -43,6 +43,7 @@ cloud/
   service/
     index.js             Dot 服务入口（当前为 DSH 托管形态）
     mail.js              SMTP / IMAP / MIME
+    session-hub.js       本地会话通信：频道、投递队列、回复匹配与通知
     test/
   deploy/                云端部署文件
   dshbot-server/         独立远端浏览器，未接入
@@ -84,6 +85,7 @@ legacy/v2/
 | --- | --- |
 | `index.js` | 当前的服务编排：状态、会话、路由、presence、定时、邮箱投递、`send_email`；仍是 DSH 插件入口 |
 | `mail.js` | 邮箱配置、SMTP、IMAP、MIME、入站格式化、密码投影 |
+| `session-hub.js` | 本地会话通信：用 Dot 的 `local_sessions` 工具维护频道与成员，投递到其他本地 DSH Session，捕获回复并通知 Dot；状态单独存放在 `session-hub.json` |
 
 `index.js` 当前包含的模块边界（后续要迁到独立服务）：
 
@@ -97,6 +99,7 @@ legacy/v2/
 | 模型工具 | 向 DSH 注册 `send_email`、`dshbot_browser`、`dshbot_ask` |
 | 通用确认 | `/ask` 查看等待中的问题，`/ask/answer` 回答后继续原工具调用 |
 | 浏览器接管 | `/browser` 返回画面和页面信息，接受接管/输入/交还操作；浏览器池在 `cloud/agent/browser.js` |
+| 本地会话通信 | `session-hub.js` 管理频道和投递队列；`local_sessions` 工具由 Dot 调用；`/session-hub` 路由给管理界面使用 |
 | HTTP 路由 | 通过 DSH `webServer` 注册 `/dshbot-api` |
 
 ### 4.3 `local/dsh-plugin/`
@@ -184,6 +187,8 @@ cloud/service/index.js
 | `GET` | `/memory`、`POST /memory/save`、`POST /memory/delete` | 长期记忆面板 |
 | `GET` | `/mailbox`、`POST /mailbox/*` | 邮箱面板、测试、收信、发信、模拟来信 |
 | `GET` | `/dshbot-health` | 匿名健康检查 |
+| `GET` | `/session-hub` | 本地会话通信频道、成员、投递状态和本地会话列表 |
+| `POST` | `/session-hub/channel`、`/session-hub/send`、`/session-hub/retry` | 创建/更新/归档频道，以 Dot 身份发送，重试失败投递 |
 
 这套端点目前是 DSH 插件 API，不是最终云端服务 API。
 
@@ -194,6 +199,7 @@ cloud/service/index.js
 | 会话 | DSH Session | 云端服务 |
 | 完整历史 | DSH Session 存储 | 云端服务 |
 | 设置、记忆、邮箱、定时 | `$DSH_HOME/storages/dshbot/state.json` | 云端服务存储 |
+| 本地会话通信频道与待送达消息 | `$DSH_HOME/storages/dshbot/session-hub.json`（本地 DSH 宿主） | 本地插件存储 |
 | 模型配置 | DSH 设置 | 云端 agent 配置 |
 | 浏览器页面 | 当前由 DSH Web 提供 | 本地 DSH 插件提供 |
 | 邮箱凭据 | 当前 `state.json` | 云服务存储，接口只回 `hasPassword` |
@@ -211,6 +217,7 @@ cloud/service/index.js
 ## 7. 当前限制
 
 - 云端仍未独立：服务和 agent 逻辑仍通过 DSH 进程运行；
+- 本地会话通信目前由 DSH 托管的 `cloud/service/session-hub.js` 实现；独立云端服务拆分时，这部分随 DSH 适配迁到 `local/dsh-plugin`，频道数据始终留在本地；
 - 本地插件 UI 仍绑定 DSH 原生会话，不能直接显示云端 agent 的消息流；
 - `local/access` 仍指向旧 DSH Web 入口；
 - 邮箱、定时、主动消息目前都依赖 DSH 进程存活；

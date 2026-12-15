@@ -53,7 +53,7 @@ test('do not learn from casual remarks, questions, email, proactive turns or sch
   for (const text of ['今天不想吃辣', '记住了吗？', '待办有哪些', '记住我的密码123456', '记住一件事\n另一件事']) {
     assert.equal(planTurn(memory, text).memory, undefined, text)
   }
-  for (const source of ['email', 'routine', 'greet', 'idle']) {
+  for (const source of ['email', 'routine', 'greet', 'idle', 'peer']) {
     const plan = planTurn(memory, '记住我喜欢辣', source)
     assert.equal(plan.mode, source)
     assert.equal(plan.memory, undefined)

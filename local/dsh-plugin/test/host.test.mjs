@@ -212,7 +212,7 @@ test('opening and resuming Dot keeps one session independent of workspaces', asy
   assert.equal(agents.length, 1)
   const render = contexts.get('dshbot-brief').text
   assert.equal(render({ agent: { session: { id: 'another-session' } } }), '')
-  assert.match(render(agents[0]), /你叫日常.*长期聊天/)
+  assert.match(render(agents[0]), /你叫日常.*长期相处/)
   await call(route, { method: 'POST', path: '/dot/save',
     body: { id: saved.body.dot.id, name: '日常', brief: '用粤语聊天' } })
   assert.doesNotMatch(render(agents[0]), /用粤语聊天/)
@@ -463,12 +463,14 @@ test('the Dot has an independent mailbox that feeds and replies in the conversat
   assert.equal(saved.body.dot.mailbox.address, 'assistant@dshbot.local')
   assert.equal(saved.body.dot.mailbox.imap.password, undefined)
   await call(route, { method: 'POST', path: '/open', body: { dotId } })
-  assert.equal(tools.length, 3)
+  assert.equal(tools.length, 4)
   assert.equal(tools[0].definition.name, 'send_email')
   assert.equal(tools[1].definition.name, 'dshbot_browser')
-  assert.equal(tools[1].options.when({ agent: agents[0].agent }), false)
   assert.equal(tools[2].definition.name, 'dshbot_ask')
+  assert.equal(tools[3].definition.name, 'local_sessions')
+  assert.equal(tools[1].options.when({ agent: agents[0].agent }), false)
   assert.equal(tools[2].options.when({ agent: agents[0].agent }), true)
+  assert.equal(tools[3].options.when({ agent: agents[0].agent }), true)
   assert.equal(tools[0].options.when({ agent: agents[0].agent }), true)
   assert.equal(tools[0].options.when({ agent: { session: { id: 'another-session' } } }), false)
 

@@ -211,9 +211,15 @@ test('the Dot completes a mock recruitment task and reuses the agent for an orde
   })
   let log = ''
   t.after(async () => {
-    child.kill()
+    if (child.exitCode === null) {
+      child.kill()
+      await new Promise(resolve => {
+        const timer = setTimeout(resolve, 3000)
+        child.once('exit', () => { clearTimeout(timer); resolve() })
+      })
+    }
     if (debug) console.log('E2E debug home:', home)
-    else await rm(home, { recursive: true, force: true })
+    else await rm(home, { recursive: true, force: true }).catch(() => {})
   })
 
   const launchUrl = await new Promise((resolveUrl, reject) => {

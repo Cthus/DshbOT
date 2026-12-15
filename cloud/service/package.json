@@ -5,6 +5,6 @@
   "type": "module",
   "description": "Dot service orchestration, state, mailbox and scheduling.",
   "scripts": {
-    "test": "node --test test/mail.test.mjs"
+    "test": "node --test test/mail.test.mjs test/session-hub.test.mjs"
   }
 }
