@@ -94,7 +94,8 @@ legacy/v2/
 | 对话策略接线 | 通过 DSH `agent/pre-step` 与 `systemPrompt.context` 注入 |
 | 主动消息 | `/presence` 心跳触发问候/闲聊 |
 | 定时调度 | 30 秒定时器检查任务、邮箱、会话 |
-| 模型工具 | 向 DSH 注册 `send_email`、`dshbot_browser` |
+| 模型工具 | 向 DSH 注册 `send_email`、`dshbot_browser`、`dshbot_ask` |
+| 通用确认 | `/ask` 查看等待中的问题，`/ask/answer` 回答后继续原工具调用 |
 | 浏览器接管 | `/browser` 返回画面和页面信息，接受接管/输入/交还操作；浏览器池在 `cloud/agent/browser.js` |
 | HTTP 路由 | 通过 DSH `webServer` 注册 `/dshbot-api` |
 
@@ -175,6 +176,8 @@ cloud/service/index.js
 | `GET` | `/recent`、`/activity` | 会话消息、任务记录（计划/步骤/结果）、流式文本 |
 | `GET` | `/tasks` | 持久化的每轮任务记录 |
 | `POST` | `/stop` | 停止当前运行的 turn |
+| `GET` | `/ask` | 当前等待用户回答的问题 |
+| `POST` | `/ask/answer` | 回答等待中的问题并继续原 turn |
 | `POST` | `/browser` | 云浏览器画面、接管、输入、交还 |
 | `POST` | `/presence` | 在线心跳，触发主动问候/闲聊 |
 | `POST` | `/dot/save` | 保存名字、头像、开关、定时、邮箱 |
@@ -212,7 +215,8 @@ cloud/service/index.js
 - `local/access` 仍指向旧 DSH Web 入口；
 - 邮箱、定时、主动消息目前都依赖 DSH 进程存活；
 - 云浏览器挂在 DSH 进程内，依赖 `playwright-core` 和本机 Chromium；独立远端浏览器服务仍未接入；
-- 任务记录以一轮对话为单位，只保存计划、工具名/状态和最终回复，不保存原始工具参数/结果；还没有多任务排队和自动重试；
+- 任务记录以一轮 turn 为单位，只保存计划、工具名/状态和最终回复，不保存原始工具参数/结果；turn 未结束时发送的追问会被合并到同一任务；还没有多任务排队和自动重试；
+- `dshbot_ask` 的等待状态只在内存里，停止、重启或 turn 结束会取消，不会在重启后恢复同一个问题；
 - 单 Dot、单长期会话的产品约束不变；
 - 记忆、邮箱、会话的容量限制沿用现有实现（记忆 200 条 × 200 字，邮件最近 30 封，transcript 240 条等）。
 

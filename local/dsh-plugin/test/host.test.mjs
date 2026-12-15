@@ -463,10 +463,12 @@ test('the Dot has an independent mailbox that feeds and replies in the conversat
   assert.equal(saved.body.dot.mailbox.address, 'assistant@dshbot.local')
   assert.equal(saved.body.dot.mailbox.imap.password, undefined)
   await call(route, { method: 'POST', path: '/open', body: { dotId } })
-  assert.equal(tools.length, 2)
+  assert.equal(tools.length, 3)
   assert.equal(tools[0].definition.name, 'send_email')
   assert.equal(tools[1].definition.name, 'dshbot_browser')
   assert.equal(tools[1].options.when({ agent: agents[0].agent }), false)
+  assert.equal(tools[2].definition.name, 'dshbot_ask')
+  assert.equal(tools[2].options.when({ agent: agents[0].agent }), true)
   assert.equal(tools[0].options.when({ agent: agents[0].agent }), true)
   assert.equal(tools[0].options.when({ agent: { session: { id: 'another-session' } } }), false)
 
@@ -543,6 +545,50 @@ test('the cloud browser setting exposes the agent tool and the owner takeover ro
   assert.equal(disabled.status, 200)
   assert.equal(disabled.body.dot.browser, false)
   assert.equal((await call(route, { method: 'POST', path: '/browser', body: { dotId, action: 'frame' } })).status, 400)
+})
+
+test('dshbot_ask pauses the turn until the owner answers from the panel', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'dshbot-ask-'))
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  t.after(async () => {
+    if (previous === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previous
+    await rm(home, { recursive: true, force: true })
+  })
+  const { apply } = await import('../src/host/index.js')
+  const { ctx, handlers, agents, tools } = makeContext()
+  apply(ctx)
+  const route = handlers.get(ROUTE)
+  const dotId = (await call(route, { path: '/state' })).body.dots[0].id
+  await call(route, { method: 'POST', path: '/open', body: { dotId } })
+  const askTool = tools.find(tool => tool.definition.name === 'dshbot_ask').definition
+  assert.equal((await call(route, { path: '/ask' })).body.ask, null)
+
+  const pending = askTool.execute(
+    { question: '确认投递这个岗位吗？', options: ['确认', '取消'] },
+    { agent: agents[0].agent },
+  )
+  const view = await call(route, { path: '/ask' })
+  assert.equal(view.status, 200)
+  assert.equal(view.body.ask.question, '确认投递这个岗位吗？')
+  assert.deepEqual(view.body.ask.options, ['确认', '取消'])
+
+  const invalid = await call(route, {
+    method: 'POST', path: '/ask/answer', body: { dotId, id: view.body.ask.id, answer: '其他' },
+  })
+  assert.equal(invalid.status, 400)
+  assert.equal((await call(route, { path: '/ask' })).body.ask.id, view.body.ask.id)
+
+  const answered = await call(route, {
+    method: 'POST', path: '/ask/answer', body: { dotId, id: view.body.ask.id, answer: '确认' },
+  })
+  assert.equal(answered.status, 200)
+  assert.equal(await pending, '确认')
+  assert.equal((await call(route, { path: '/ask' })).body.ask, null)
+  assert.equal((await call(route, {
+    method: 'POST', path: '/ask/answer', body: { dotId, id: view.body.ask.id, answer: '确认' },
+  })).status, 409)
 })
 
 test('turn task records persist plans and tool steps across a restart', async t => {

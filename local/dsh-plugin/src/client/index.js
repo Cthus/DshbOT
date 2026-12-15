@@ -424,6 +424,22 @@ window.__ModuleLoader__.load({
         finally { setStopping(false) }
       }
 
+      const answer = async value => {
+        const text = String(value ?? '').trim()
+        if (!ask || text === '' || answering) return
+        setAnswering(true)
+        setFailure('')
+        try {
+          await api('/ask/answer', { dotId: dot.id, id: ask.id, answer: text })
+          setAsk(null)
+          setAnswerDraft('')
+        } catch (error) {
+          setFailure(error.message)
+        } finally {
+          setAnswering(false)
+        }
+      }
+
       const messages = rows.slice().reverse().flatMap(row => (row.messages || []).map((message, index) => ({
         key: String(row.id) + ':' + message.role + ':' + index, role: message.role, text: message.text,
       })))
@@ -451,6 +467,25 @@ window.__ModuleLoader__.load({
             pending.map(message => h('div', { key: message.key, className: 'dshbot-msg is-user' }, message.text)),
             showStream && h('div', { key: 'stream', className: 'dshbot-msg is-assistant' },
               h(MarkdownText, { text: stream, labels })),
+            ask && h('div', { className: 'dshbot-ask', role: 'group', 'aria-label': '需要你回答' },
+              h('strong', null, ask.options?.length ? '需要你确认' : '需要你回答'),
+              h('p', null, ask.question),
+              ask.options?.length
+                ? h('div', { className: 'dshbot-ask-options' }, ask.options.map(option => h('button', {
+                  key: option, type: 'button', className: 'dshbot-ghost', disabled: answering,
+                  onClick: () => void answer(option),
+                }, option)))
+                : h('form', {
+                  className: 'dshbot-ask-form',
+                  onSubmit: event => { event.preventDefault(); void answer(answerDraft) },
+                },
+                  h('input', {
+                    value: answerDraft, disabled: answering, 'aria-label': '回答', placeholder: '输入回答',
+                    onChange: event => setAnswerDraft(event.target.value),
+                  }),
+                  h('button', {
+                    className: 'dshbot-primary', type: 'submit', disabled: answering || answerDraft.trim() === '',
+                  }, answering ? '提交中…' : '回答'))),
             hint && h('div', { className: 'dshbot-empty' }, hint),
             failure && h('div', { className: 'dshbot-error', role: 'alert' }, failure),
             offline && h('div', { className: 'dshbot-error' }, '消息同步中断，正在重连…'),
@@ -1032,6 +1067,12 @@ window.__ModuleLoader__.load({
 .dshbot-msg.is-assistant{background:light-dark(#f2f3f5,#242428);border-bottom-left-radius:6px}
 .dshbot-msg.is-assistant pre{max-width:100%;overflow:auto}
 .dshbot-msg.is-user{margin-left:auto;white-space:pre-wrap;background:var(--dsw-specific-bubble,light-dark(#e7efff,#29354b));border-bottom-right-radius:6px}
+.dshbot-ask{display:grid;gap:8px;padding:12px 14px;border-radius:14px;border:1px solid color-mix(in oklab,#4d6bfe 36%,transparent);background:color-mix(in oklab,#4d6bfe 7%,transparent)}
+.dshbot-ask>strong{font-size:13px}
+.dshbot-ask>p{margin:0;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.dshbot-ask-options{display:flex;flex-wrap:wrap;gap:8px}
+.dshbot-ask-form{display:flex;gap:8px}
+.dshbot-ask-form input{flex:1;min-width:0;font:inherit;box-sizing:border-box;background:light-dark(#f5f5f7,#29292c);border:0;border-radius:9px;padding:8px 10px;color:inherit}
 .dshbot-composer{display:flex;align-items:flex-end;gap:8px;box-sizing:border-box;width:min(calc(100% - 32px),748px);margin:4px auto 16px;padding:10px 10px 10px 14px;border:1px solid color-mix(in oklab,currentColor 14%,transparent);border-radius:16px;background:light-dark(#fff,#17171a)}
 .dshbot-input{flex:1;min-width:0;field-sizing:content;min-height:22px;max-height:160px;resize:none;border:0;outline:none;background:transparent;color:inherit;font:inherit;line-height:1.5}
 .dshbot-send{flex:none;border:0;border-radius:10px;padding:7px 14px;font:inherit;font-size:13px;font-weight:600;color:#fff;background:#4d6bfe;cursor:pointer}

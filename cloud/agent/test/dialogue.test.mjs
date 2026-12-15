@@ -19,7 +19,12 @@ test('route Chinese conversation by the current request, including changes of in
 
 test('built-in persona ignores legacy customizations and adapts to this turn', () => {
   const dot = { name: '阿星', brief: '用粤语', memory: normalizeMemory(), style: { voice: 'warm', length: 'detailed' } }
-  assert.match(dialogueContext(dot), /阿星.*熟悉的搭档/)
+  assert.match(dialogueContext(dot), /部署在服务端.*聊天界面.*助手/)
+  assert.match(dialogueContext(dot), /工作目录、文件和命令行都在服务端，不在用户的电脑上/)
+  assert.match(dialogueContext(dot), /present 文件卡片.*在这个聊天界面里都不适用/)
+  assert.match(dialogueContext(dot), /不是用户电脑上的编码代理/)
+  assert.match(dialogueContext(dot), /直接写在回复正文里/)
+  assert.match(dialogueContext(dot), /不要用「已生成 xxx\.md」、文件名或本地路径当成交付/)
   assert.doesNotMatch(dialogueContext(dot), /用粤语|耐心的朋友/)
   assert.match(turnContext(dot, planTurn(dot.memory, '一句话讲明白')), /只保留核心内容/)
   assert.match(turnContext(dot, planTurn(dot.memory, '详细解释一下')), /按要求展开/)

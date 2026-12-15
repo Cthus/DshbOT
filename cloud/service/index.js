@@ -566,6 +566,7 @@ export function apply(ctx) {
     if (event.type !== 'turn/end') return
     const dot = state.dots.find(entry => entry.sessionId === session.id)
     if (!dot) return
+    pendingAsks.get(dot.id)?.cancel()
     // DSH rejects an archived Session's step before logging the message, so the
     // turn carries no user text; restore the Session and ask for a resend.
     const blocked = event.data?.reason?.kind === 'blocked'

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
@@ -79,6 +79,7 @@ test('the DshbOT page renders a conversation stream', { skip: !enabled && 'DSH_U
   t.after(async () => {
     await browser?.close().catch(() => {})
     child.kill()
+    await rm(home, { recursive: true, force: true }).catch(() => {})
   })
 
   const url = await new Promise((resolveUrl, reject) => {
@@ -120,20 +121,40 @@ test('the DshbOT page renders a conversation stream', { skip: !enabled && 'DSH_U
   await page.waitForTimeout(700)
   await settle()
 
+  // The activity panel is turn-based. Wait for a turn to end before sending the
+  // next instruction so it starts a new task instead of steering the old one.
+  const waitForIdle = async () => {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const ready = await page.evaluate(async () => {
+        const [state, taskData] = await Promise.all([
+          (await fetch('/dshbot-api/state')).json(),
+          (await fetch('/dshbot-api/tasks')).json(),
+        ])
+        return !state.dots[0].running && taskData.tasks.every(task => task.status !== 'running')
+      })
+      if (ready) return
+      await page.waitForTimeout(150)
+    }
+    assert.fail('Dot 一直未空闲')
+  }
+
   const startup = await page.evaluate(async () => (await fetch('/dshbot-api/state')).json())
   assert.equal(startup.dots[0].attached, true, startup.recoveryError || '常驻会话未启动')
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   // A proactive reply lands in the conversation; there is no toast to click.
-  const greeting = await page.waitForFunction(async () => {
-    const state = await (await fetch('/dshbot-api/state')).json()
-    return state.dots[0].messageCount > 0 ? state.dots[0].preview : false
-  }, null, { timeout: 20000 }).then(handle => handle.jsonValue())
+  let greeting = ''
+  for (let attempt = 0; attempt < 100 && greeting.length === 0; attempt += 1) {
+    const state = await page.evaluate(async () => (await fetch('/dshbot-api/state')).json())
+    if (state.dots[0].messageCount > 0) greeting = String(state.dots[0].preview ?? '').trim()
+    if (greeting.length === 0) await page.waitForTimeout(200)
+  }
   assert.ok(greeting.length > 0, '没有收到主动问候')
   await page.locator('.dshbot-glyph').click({ timeout: 8000 })
   await page.locator('.dshbot-page').waitFor({ timeout: 15_000 })
   await page.locator('.dshbot-chat-head').waitFor({ timeout: 15_000 })
   await page.waitForTimeout(800)
   await settle()
+  await waitForIdle()
 
   assert.match(await page.locator('.dshbot-chat-head').innerText(), /调研助手/)
   const verifyHeader = async () => {
@@ -157,10 +178,12 @@ test('the DshbOT page renders a conversation stream', { skip: !enabled && 'DSH_U
   await page.getByText('已收到周报请求', { exact: true }).first().waitFor({ timeout: 15000 })
     .catch(async () => assert.fail(await page.locator('.dshbot-page').innerText()))
   await page.screenshot({ path: join(shots, 'dshbot-chat.png') })
+  await waitForIdle()
   await input.fill('继续第二轮')
   await input.press('Enter')
   const second = page.locator('.dshbot-thread').getByText('第二轮已收到', { exact: true }).first()
   await second.waitFor({ timeout: 15000 })
+  await waitForIdle()
   await page.waitForTimeout(900)
   const verifyLatest = async () => {
     const thread = page.locator('.dshbot-thread')
@@ -224,6 +247,7 @@ test('the DshbOT page renders a conversation stream', { skip: !enabled && 'DSH_U
   await page.locator('.dshbot-side').waitFor({ state: 'detached', timeout: 3000 })
   assert.ok(await page.locator('.dshbot-history').evaluate(el => el === document.activeElement))
   const ask = async text => {
+    await waitForIdle()
     const before = requests.length
     await input.fill(text)
     await input.press('Enter')
