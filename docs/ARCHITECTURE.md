@@ -96,7 +96,7 @@ legacy/v2/
 | 对话策略接线 | 通过 DSH `agent/pre-step` 与 `systemPrompt.context` 注入 |
 | 主动消息 | `/presence` 心跳触发问候/闲聊 |
 | 定时调度 | 30 秒定时器检查任务、邮箱、会话 |
-| 模型工具 | 向 DSH 注册 `send_email`、`dshbot_browser`、`dshbot_ask` |
+| 模型工具 | 向 DSH 注册 `send_email`、`dshbot_browser`、`dshbot_ask`、`local_sessions` |
 | 通用确认 | `/ask` 查看等待中的问题，`/ask/answer` 回答后继续原工具调用 |
 | 浏览器接管 | `/browser` 返回画面和页面信息，接受接管/输入/交还操作；浏览器池在 `cloud/agent/browser.js` |
 | 本地会话通信 | `session-hub.js` 管理频道和投递队列；`local_sessions` 工具由 Dot 调用；`/session-hub` 路由给管理界面使用 |

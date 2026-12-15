@@ -116,12 +116,12 @@ npm test                        # 本地宿主适配：发消息、收回复、�
 DSH_UI=1 node --test test/ui.smoke.mjs   # 临时 DSH Web + Chrome + 本机模拟模型，检查单助手界面、多轮收发和内置对话策略
 DSHBOT_AGENT_E2E=1 node --test test/agent.e2e.mjs   # 真 DSH/Chrome：模拟招聘站端到端 + 第二类任务复用
 
-`agent.e2e.mjs` 的招聘站流程是：筛选「前端」→ 填写问候 → `dshbot_ask` 等用户确认 → 投递 → `send_email` 汇总；随后用一个订单查询任务验证不写死站点。测试模型是本地脚本，不访问真实招聘网站。
-
 cd cloud/agent && npm test      # 对话策略、记忆
 cd cloud/agent && DSHBOT_BROWSER=1 node --test test/browser.test.mjs   # 真 Chrome，检查浏览器工具和接管
-cd cloud/service && npm test    # 邮件协议
+cd cloud/service && npm test    # 邮件协议、本地会话通信
 ```
+
+`agent.e2e.mjs` 的招聘站流程是：筛选「前端」→ 填写问候 → `dshbot_ask` 等用户确认 → 投递 → `send_email` 汇总；随后用一个订单查询任务验证不写死站点。测试模型是本地脚本，不访问真实招聘网站。
 
 `DSH_REPO` 指向 DSH 源码检出（默认 `D:/deepseek-harness`）。
 
