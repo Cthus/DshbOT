@@ -1,0 +1,19 @@
+{
+  "name": "dshbot-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DshbOT remote browser host: isolated Chromium profiles per dot, CDP screencast over WebSocket, device-key auth.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/core.test.mjs test/browser.smoke.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "playwright-core": "1.61.1",
+    "ws": "8.18.3"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "name": "dsh-dots",
+  "version": "2.13.0",
+  "private": true,
+  "type": "module",
+  "description": "Dots-style entry for DeepSeek Harness: named AI coworkers, background task dispatch and an inbox of runs.",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "browser.js",
+    "activity.js",
+    "memory.js",
+    "workflows.js",
+    "schedules.js",
+    "telegram.js",
+    "telegram-flows.js",
+    "telegram-files.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "dependencies": {
+    "playwright-core": "1.61.1"
+  }
+}

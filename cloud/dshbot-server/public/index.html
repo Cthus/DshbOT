@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DshbOT</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='10' fill='%236b8cff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="login" class="login">
+    <form id="login-form" class="login-card">
+      <h1>DshbOT</h1>
+      <p class="muted">粘贴服务端发给你的设备密钥。密钥只存在当前标签页的 sessionStorage 里。</p>
+      <input id="key-input" type="password" autocomplete="off" spellcheck="false" placeholder="dshbot_xxxxxxxx_…" required>
+      <button type="submit">连接</button>
+      <p id="login-error" class="error" hidden></p>
+    </form>
+  </div>
+
+  <main id="app" class="app" hidden>
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <span class="brand">DshbOT</span>
+        <button id="new-dot" class="icon-button" title="新建 dot">＋</button>
+      </div>
+      <ul id="dot-list" class="dot-list"></ul>
+      <div class="sidebar-foot">
+        <span id="key-label" class="muted small"></span>
+        <button id="logout" class="link-button">换密钥</button>
+      </div>
+    </aside>
+
+    <section class="stage">
+      <header class="stage-head">
+        <div class="dot-title">
+          <span id="dot-emoji" class="dot-emoji"></span>
+          <h2 id="dot-name">选择一个 dot</h2>
+        </div>
+        <div class="stage-actions">
+          <span id="status" class="status">未连接</span>
+          <button id="takeover" class="primary" disabled>接管</button>
+          <button id="release" class="ghost" hidden>交还</button>
+        </div>
+      </header>
+
+      <div class="url-bar">
+        <input id="url-input" type="url" placeholder="https://example.com" spellcheck="false">
+        <button id="go" disabled>打开</button>
+      </div>
+
+      <div class="viewport-wrap">
+        <canvas id="screen" width="1280" height="800" tabindex="0"></canvas>
+        <div id="empty" class="empty">选一个 dot，它的云端浏览器会在这里出现。</div>
+      </div>
+
+      <footer class="stage-foot">
+        <span id="hint" class="muted small">查看模式：画面实时，操作需要先接管。</span>
+      </footer>
+    </section>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

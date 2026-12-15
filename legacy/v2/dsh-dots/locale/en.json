@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Dots",
+    "description": "A Dots-style entry inside DeepSeek Harness: create named AI coworkers, hand them a task, and watch every run land back in an inbox.",
+    "detail": "docs/DETAIL.md"
+  }
+}

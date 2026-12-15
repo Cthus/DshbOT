@@ -1,0 +1,10 @@
+{
+  "name": "dshbot-service",
+  "version": "3.5.0",
+  "private": true,
+  "type": "module",
+  "description": "Dot service orchestration, state, mailbox and scheduling.",
+  "scripts": {
+    "test": "node --test test/mail.test.mjs"
+  }
+}

@@ -1,0 +1,36 @@
+[Unit]
+Description=DSH Dots private web and cloud browser
+After=network.target
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=dshdots
+Group=dshdots
+WorkingDirectory=/var/lib/dsh-dots/workspace
+Environment=HOME=/var/lib/dsh-dots
+Environment=DSH_HOME=/var/lib/dsh-dots/.dsh
+Environment=PATH=/opt/dsh-dots/runtime/node_modules/node-linux-x64/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=/opt/dsh-dots/browser.env
+RuntimeDirectory=dsh-dots
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/bin/sh -c 'exec node /opt/dsh-dots/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js web --host 127.0.0.1 --port 13080 --no-open > /run/dsh-dots/web.log 2>&1'
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=25
+KillMode=mixed
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dsh-dots
+ProtectHome=true
+MemoryHigh=900M
+MemoryMax=1200M
+MemorySwapMax=768M
+CPUQuota=150%
+TasksMax=384
+
+[Install]
+WantedBy=multi-user.target

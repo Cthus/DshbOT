@@ -1,0 +1,30 @@
+{
+  "name": "dshbot",
+  "version": "3.5.0",
+  "private": true,
+  "type": "module",
+  "description": "DshbOT for DeepSeek Harness: named assistants with one long conversation each, plus a daily schedule that starts the conversation for you.",
+  "exports": {
+    ".": "./src/host/index.js",
+    "./client": "./src/client/index.js",
+    "./icon": "./assets/icon.svg"
+  },
+  "main": "./src/host/index.js",
+  "scripts": {
+    "test": "node --test test/host.test.mjs test/ui.smoke.mjs"
+  },
+  "files": [
+    "src",
+    "assets",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

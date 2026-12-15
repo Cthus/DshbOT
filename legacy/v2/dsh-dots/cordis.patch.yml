@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-dots
+      name: dsh-dots
+      config: {}

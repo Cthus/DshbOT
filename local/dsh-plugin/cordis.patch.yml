@@ -1,0 +1,4 @@
+- insert:
+    - id: dshbot
+      name: dshbot
+      config: {}
