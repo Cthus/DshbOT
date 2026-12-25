@@ -1436,51 +1436,83 @@ window.__ModuleLoader__.load({
         onClick: () => void act(action, args),
       }, label)
       const manual = frame?.manual === true
-      const input = (value, change, placeholder, label, submit, secret = false) =>
-        h('form', { className: 'dshbot-browser-form', onSubmit: event => { event.preventDefault(); if (value) void submit() } },
+      const [addrFocused, setAddrFocused] = React.useState(false)
+      React.useEffect(() => {
+        if (!addrFocused && frame?.url) setAddress(frame.url)
+      }, [frame?.url, addrFocused])
+      const pillMode = manual ? 'human' : frame?.takeover ? 'waiting' : undefined
+      const pillText = frame?.image ? (manual ? '你正在接管' : frame?.takeover ? '等待接管' : 'Dot 可操作') : frame?.closed ? '已休眠' : '连接中'
+      const navBtn = (symbol, title, action) => h('button', {
+        type: 'button', className: 'dshbot-ghost', title, 'aria-label': title,
+        disabled: !manual || busy, onClick: () => void act(action),
+      }, symbol)
+      const goAddress = () => {
+        const raw = address.trim()
+        if (!raw) return
+        void act('goto', { text: raw.includes('://') ? raw : 'https://' + raw })
+      }
+      return h('div', { className: 'dshbot-browser-panel dshbot-browser-legacy' },
+        h('div', { className: 'dshbot-browser-head' },
+          h('div', { className: 'dshbot-browser-title' },
+            h('h2', null, '云浏览器'),
+            h('span', { className: 'dshbot-browser-pill', 'data-mode': pillMode }, pillText)),
+          h('div', { className: 'dshbot-browser-head-actions' },
+            frame?.image
+              ? button(manual ? (frame.takeover ? '交还并继续' : '交还给 Dot') : '我要接管',
+                manual ? 'give' : 'take', { requestId: frame.takeover?.id }, true)
+              : button('打开', 'open', undefined, true),
+            frame?.image && !frame.takeover && button('休眠', 'close'),
+            h('button', { className: 'dshbot-icon', title: '关闭云浏览器', 'aria-label': '关闭云浏览器', onClick: onClose }, h(Icon, { name: 'close' })))),
+        frame?.image && h('form', {
+          className: 'dshbot-browser-toolbar', dir: 'ltr',
+          onSubmit: event => { event.preventDefault(); if (manual) goAddress() },
+        },
+          navBtn('←', '后退', 'back'),
+          navBtn('→', '前进', 'forward'),
+          navBtn('↻', '刷新', 'reload'),
           h('input', {
-            type: secret ? 'password' : 'text', autoComplete: 'off', autoCapitalize: 'off',
-            value, placeholder, disabled: busy, 'aria-label': placeholder,
-            onChange: event => change(event.target.value),
+            type: 'text', className: 'dshbot-browser-address', dir: 'ltr',
+            value: address, readOnly: !manual, disabled: busy,
+            placeholder: '输入网址', 'aria-label': '网址栏',
+            onFocus: () => setAddrFocused(true),
+            onBlur: () => setAddrFocused(false),
+            onChange: event => setAddress(event.target.value),
           }),
-          h('button', { type: 'submit', className: 'dshbot-primary', disabled: busy || !value }, label))
-      return h('div', { className: 'dshbot-browser-panel' },
-        h('div', { className: 'dshbot-dialog-head' }, h('h2', null, '云浏览器'),
-          h('button', { className: 'dshbot-icon', title: '关闭云浏览器', onClick: onClose }, h(Icon, { name: 'close' }))),
-        h('div', { className: 'dshbot-browser-bar' },
-          h('strong', null, frame?.image ? (manual ? '你正在接管' : 'Dot 可操作') : frame?.closed ? '浏览器已休眠' : '连接云浏览器'),
-          frame?.image
-            ? button(manual ? (frame.takeover ? '交还并继续任务' : '交还给 Dot') : '我要接管',
-              manual ? 'give' : 'take', { requestId: frame.takeover?.id }, true)
-            : button('打开', 'open'),
-          frame?.image && !frame.takeover && button('休眠', 'close')),
-        frame?.takeover && h('div', { className: 'dshbot-decision' },
-          h('strong', null, 'Dot 正在等待你操作'),
-          h('p', null, frame.takeover.reason),
-          h('small', null, '请核对网址，在网页上完成操作后交还。不要把密码或验证码发到聊天里。')),
-        error && h('div', { className: 'dshbot-error', role: 'alert' }, error),
-        frame?.image && h(React.Fragment, null,
-          frame.tabList?.length > 1 && h('div', { className: 'dshbot-browser-tabs' },
-            h('select', {
-              value: frame.tabList[frame.tab]?.id ?? '', disabled: !manual || busy, 'aria-label': '切换标签页',
-              onChange: event => void act('tab', { tabId: event.target.value }),
-            }, frame.tabList.map(({ id, host, title }, index) => h('option', { key: id, value: id },
-              `${index + 1}/${frame.tabs} · ${host || '空白页'}${title ? ' · ' + title : ''}`)))),
-          h('div', { className: 'dshbot-browser-url', dir: 'ltr' }, frame.url || 'about:blank'),
-          manual && input(address, setAddress, '输入网址', '前往', () =>
-            act('goto', { text: address.includes('://') ? address.trim() : 'https://' + address.trim() })),
-          h(LegacyBrowserScreen, { key: frame.document, frame, busy, act }),
-          manual && h('div', { className: 'dshbot-browser-actions' },
-            button('后退', 'back'), button('前进', 'forward'), button('刷新', 'reload'),
-            button('上滚', 'scroll', { y: -530 }), button('下滚', 'scroll', { y: 530 }),
-            ...['Tab', 'Backspace', 'Enter', 'Escape'].map(text => button(text, 'key', { text }))),
-          manual && input(entry, setEntry, '点选网页输入框后在这里输入', '输入', async () => {
-            if (await act('type', { text: entry })) setEntry('')
-          }, true),
-          h('small', { className: 'dshbot-browser-note' },
-            frame.takeover ? '交还后，Dot 将在原任务中继续。'
-              : manual ? '接管期间 Dot 的浏览器工具暂停；5 分钟无操作会自动交还。'
-                : '登录前请先接管。交还后 Dot 能访问已登录的网页。')))
+          manual && h('button', { type: 'submit', className: 'dshbot-ghost', disabled: busy || !address.trim() }, '前往')),
+        frame?.tabList?.length > 1 && h('div', { className: 'dshbot-browser-tabs dshbot-legacy-pad' },
+          h('select', {
+            value: frame.tabList[frame.tab]?.id ?? '', disabled: !manual || busy, 'aria-label': '切换标签页',
+            onChange: event => void act('tab', { tabId: event.target.value }),
+          }, frame.tabList.map(({ id, host, title }, index) => h('option', { key: id, value: id },
+            `${index + 1}/${frame.tabs} · ${host || '空白页'}${title ? ' · ' + title : ''}`)))),
+        frame?.takeover && h('details', { className: 'dshbot-legacy-takeover' },
+          h('summary', null,
+            h('strong', null, 'Dot 等待操作'),
+            h('span', null, frame.takeover.reason)),
+          h('small', null, '请核对网址，在下方画面完成操作后点击「交还并继续」。不要把密码或验证码发到聊天里。')),
+        error && h('div', { className: 'dshbot-error dshbot-legacy-pad', role: 'alert' }, error),
+        frame?.image && h('div', { className: 'dshbot-legacy-stage' },
+          h(LegacyBrowserScreen, { key: frame.document, frame, busy, act })),
+        frame?.image && manual && h('div', { className: 'dshbot-legacy-foot' },
+          h('div', { className: 'dshbot-legacy-keys' },
+            button('↑ 上滚', 'scroll', { y: -530 }),
+            button('↓ 下滚', 'scroll', { y: 530 }),
+            ...['Tab', 'Backspace', 'Enter', 'Escape'].map(text => button(text === 'Escape' ? 'Esc' : text, 'key', { text }))),
+          h('form', {
+            className: 'dshbot-browser-form',
+            onSubmit: async event => {
+              event.preventDefault()
+              if (entry && await act('type', { text: entry })) setEntry('')
+            },
+          },
+            h('input', {
+              type: 'password', autoComplete: 'off', autoCapitalize: 'off',
+              value: entry, placeholder: '点选网页输入框后在这里输入文字', disabled: busy, 'aria-label': '输入网页文字',
+              onChange: event => setEntry(event.target.value),
+            }),
+            h('button', { type: 'submit', className: 'dshbot-primary', disabled: busy || !entry }, '输入'))),
+        frame?.image && !manual && h('small', { className: 'dshbot-browser-note dshbot-legacy-pad' },
+          frame.takeover ? '点击右上角「我要接管」即可直接操作网页。' : '登录前请先接管；交还后 Dot 可访问已登录的网页。'))
     }
 
     const STREAM_ERROR_TEXT = {
@@ -2543,7 +2575,7 @@ window.__ModuleLoader__.load({
       }, [dot.id, attempt])
       const browserPanel = panel === 'browser'
       const browserStream = browserPanel && dot.browserTransport === 'ws-v2'
-      const browserDedicated = browserPanel && (browserStream || dot.browserTransport === 'upgrade-required')
+      const browserDedicated = browserPanel
       const startResize = event => {
         if (event.button !== 0) return
         event.preventDefault()
@@ -2621,7 +2653,7 @@ window.__ModuleLoader__.load({
           style: browserDedicated ? { flexBasis: browserWidth + '%' } : undefined,
           'aria-label': panel === 'mail' ? '独立邮箱' : panel === 'browser' ? '云浏览器' : '活动',
         },
-          browserStream && h('button', {
+          browserPanel && h('button', {
             type: 'button', className: 'dshbot-browser-resizer', title: '拖动调整浏览器宽度',
             'aria-label': '拖动调整浏览器宽度', onPointerDown: startResize,
           }),
@@ -2941,10 +2973,24 @@ window.__ModuleLoader__.load({
 .dshbot-browser-tabs select{flex:1;min-width:0;font:inherit;background:var(--soft);border:0;border-radius:9px;padding:7px 9px;color:inherit}
 .dshbot-browser-form{display:flex;gap:6px;padding:8px 0}
 .dshbot-browser-form input{flex:1;min-width:0;font:inherit;box-sizing:border-box;background:var(--soft);border:0;border-radius:9px;padding:8px 10px;color:inherit}
-.dshbot-browser-viewport{width:100%;max-height:48vh;overflow:auto;border-radius:10px;background:#fff;border:1px solid color-mix(in oklab,currentColor 15%,transparent);overscroll-behavior:contain}
+.dshbot-browser-viewport{width:100%;height:100%;overflow:auto;border-radius:10px;background:#fff;border:1px solid color-mix(in oklab,currentColor 14%,transparent);overscroll-behavior:contain;box-sizing:border-box}
 .dshbot-browser-screen{display:block;width:100%;height:auto;aspect-ratio:8/5;user-select:none;-webkit-touch-callout:none}
 .dshbot-browser-actions{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0}
 .dshbot-browser-note{display:block;font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.dshbot-legacy-pad{margin:0 12px 8px;flex:none}
+.dshbot-legacy-takeover{margin:0 12px 8px;padding:7px 10px;border-radius:9px;border:1px solid color-mix(in oklab,#4d6bfe 35%,transparent);background:color-mix(in oklab,#4d6bfe 7%,transparent);flex:none}
+.dshbot-legacy-takeover summary{display:flex;align-items:baseline;gap:8px;cursor:pointer;list-style:none;font-size:12px;line-height:1.4;min-width:0}
+.dshbot-legacy-takeover summary strong{flex:none;color:light-dark(#2c46c9,#a3b8ff)}
+.dshbot-legacy-takeover summary span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85}
+.dshbot-legacy-takeover[open] summary span{white-space:normal;overflow:visible}
+.dshbot-legacy-takeover small{display:block;margin-top:5px;font-size:11.5px;opacity:.68;line-height:1.4}
+.dshbot-legacy-stage{flex:1 1 auto;min-height:220px;margin:0 12px;overflow:hidden;display:flex;flex-direction:column}
+.dshbot-legacy-foot{flex:none;padding:8px 12px 10px;display:grid;gap:6px}
+.dshbot-legacy-keys{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none}
+.dshbot-legacy-keys .dshbot-ghost{padding:4px 8px;font-size:12px;white-space:nowrap;flex:none}
+.dshbot-legacy-foot .dshbot-browser-form{padding:0}
+.dshbot-browser-legacy .dshbot-browser-head-actions .dshbot-primary{padding:6px 12px;font-size:12.5px}
+.dshbot-browser-legacy .dshbot-browser-head-actions .dshbot-ghost{padding:5px 10px;font-size:12px}
 .dshbot-takeover-card{display:grid;gap:8px;padding:12px;border-radius:12px;border:1px solid color-mix(in oklab,#4d6bfe 40%,transparent);background:color-mix(in oklab,#4d6bfe 7%,transparent)}
 .dshbot-takeover-card strong{font-size:14px;font-weight:600}
 .dshbot-takeover-card p{margin:0;overflow-wrap:anywhere;line-height:1.5}
