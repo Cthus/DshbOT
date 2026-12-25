@@ -1,0 +1,70 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v3.5.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  pack-and-release:
+    name: pack plugin and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: |
+          npm install --no-audit --no-fund --prefix cloud/agent
+          npm ci --no-audit --no-fund --prefix cloud/service
+          npm ci --no-audit --no-fund --prefix local/dsh-plugin
+
+      - name: Run tests
+        run: |
+          npm --prefix cloud/agent test
+          npm --prefix cloud/service test
+          npm --prefix local/dsh-plugin test
+
+      - name: Pack DSH plugin tarball
+        working-directory: local/dsh-plugin
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          npm pack --pack-destination "$GITHUB_WORKSPACE/dist"
+          cd "$GITHUB_WORKSPACE/dist"
+          sha256sum *.tgz > SHA256SUMS.txt
+          ls -lh
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/*.tgz
+            dist/SHA256SUMS.txt
+          body: |
+            ## 安装 DSH 插件
+
+            下载本 Release 附带的 `dshbot-*.tgz` 后，在本地 DSH 插件目录中安装或解压加载，并运行配置脚本连接云端服务：
+
+            - Windows：`.\local\access\Setup-Bridge.ps1 -Url http://127.0.0.1:13080`
+            - macOS / Linux：`./local/access/setup-bridge.sh --url http://127.0.0.1:13080`
+
+            ## 部署云端 Dot 服务（Docker Compose 一键）
+
+            ```sh
+            git clone https://github.com/Cthus/DshbOT.git && cd DshbOT
+            ./scripts/setup-cloud.sh
+            ```
