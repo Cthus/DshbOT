@@ -58,6 +58,25 @@ DSHBOT_CLOUD_URL=http://127.0.0.1:13080 DSHBOT_CLOUD_TOKEN=...   # 重启 DSH
 
 `main.js` 生产入口不打印秘密，收到 SIGINT/SIGTERM 时停止接收新请求、取消等待中的确认和运行中的 turn、落盘后退出；第二次信号或 15 秒保护会强制退出。服务只监听回环地址 `127.0.0.1:13080`，通过 SSH 私有隧道或受保护的反向代理访问；不要直接暴露到公网。
 
+### Docker Compose 一键自托管
+
+适合快速在任意装有 Docker 的主机上启动独立 Dot 服务（默认只绑定 `127.0.0.1:13080`）：
+
+```sh
+cp .env.example .env
+# 编辑 .env：填写固定的 DSHBOT_API_TOKEN 与 DSHBOT_LLM_API_KEY
+docker compose up -d --build
+
+# 可选：同时启动远端浏览器服务（cloud/dshbot-server）
+docker compose --profile browser up -d --build
+```
+
+验证存活与鉴权：
+
+```sh
+curl -fsS http://127.0.0.1:13080/dshbot-health
+```
+
 ### 部署、验证与运维
 
 完整步骤见 [cloud/deploy/README.md](cloud/deploy/README.md)。要点：

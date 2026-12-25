@@ -1,0 +1,67 @@
+services:
+  dshbot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        INSTALL_LOCAL_BROWSER: ${INSTALL_LOCAL_BROWSER:-false}
+    image: dshbot-service:local
+    container_name: dshbot-service
+    restart: unless-stopped
+    ports:
+      # Bind loopback only. Use an SSH tunnel, Tailscale, or a hardened reverse
+      # proxy for remote access; do not expose this port directly to the internet.
+      - "127.0.0.1:${DSHBOT_PORT:-13080}:13080"
+    environment:
+      NODE_ENV: production
+      TZ: ${TZ:-Asia/Hong_Kong}
+      DSHBOT_BIND: 0.0.0.0
+      DSHBOT_PORT: "13080"
+      DSHBOT_DATA_DIR: /var/lib/dshbot
+      DSHBOT_API_TOKEN: ${DSHBOT_API_TOKEN:?Set DSHBOT_API_TOKEN in .env}
+      DSHBOT_LLM_API_KEY: ${DSHBOT_LLM_API_KEY:?Set DSHBOT_LLM_API_KEY in .env}
+      DSHBOT_LLM_BASE_URL: ${DSHBOT_LLM_BASE_URL:-https://api.deepseek.com/v1}
+      DSHBOT_LLM_MODEL: ${DSHBOT_LLM_MODEL:-deepseek-chat}
+      DSHBOT_LLM_TIMEOUT_MS: ${DSHBOT_LLM_TIMEOUT_MS:-120000}
+      DSHBOT_LLM_MAX_STEPS: ${DSHBOT_LLM_MAX_STEPS:-12}
+      DSHBOT_BROWSER_URL: ${DSHBOT_BROWSER_URL:-}
+      DSHBOT_BROWSER_KEY: ${DSHBOT_BROWSER_KEY:-}
+      DSHBOT_BROWSER_ADMIN_KEY: ${DSHBOT_BROWSER_ADMIN_KEY:-}
+      DSHBOT_BROWSER_DOT_ID: ${DSHBOT_BROWSER_DOT_ID:-}
+      DSHBOT_BROWSER_STREAM: ${DSHBOT_BROWSER_STREAM:-}
+      DSHBOT_BROWSER_TAKEOVER_TIMEOUT_MS: ${DSHBOT_BROWSER_TAKEOVER_TIMEOUT_MS:-600000}
+    volumes:
+      - dshbot-data:/var/lib/dshbot
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  browser:
+    profiles: ["browser"]
+    build:
+      context: ./cloud/dshbot-server
+      dockerfile: Dockerfile
+    image: dshbot-server:local
+    container_name: dshbot-browser
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DSHBOT_BROWSER_PORT:-8787}:8787"
+    environment:
+      DSHBOT_BIND: 0.0.0.0
+      DSHBOT_PORT: "8787"
+      DSHBOT_DATA_DIR: /data
+      DSHBOT_IDLE_MS: "900000"
+      DSHBOT_ADMIN_KEY: ${DSHBOT_BROWSER_ADMIN_KEY:-}
+      DSHBOT_STREAM_V2_DOTS: ${DSHBOT_STREAM_V2_DOTS:-}
+    volumes:
+      - dshbot-browser-data:/data
+    shm_size: "1gb"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  dshbot-data:
+  dshbot-browser-data:
