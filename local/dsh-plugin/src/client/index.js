@@ -23,7 +23,15 @@ window.__ModuleLoader__.load({
         body: body === undefined ? undefined : JSON.stringify(body),
       })
       const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw Object.assign(new Error(data.error ?? `HTTP ${response.status}`), { status: response.status })
+      if (!response.ok) throw Object.assign(new Error(data.error ?? `HTTP ${response.status}`), { status: response.status, code: data.code })
+      if (path === '/state') {
+        const mismatch = response.headers.get('x-dshbot-version-mismatch') === '1'
+        const pluginVersion = response.headers.get('x-dshbot-plugin-version')
+        const cloudVersion = response.headers.get('x-dshbot-cloud-version')
+        if (mismatch && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('dshbot:version-mismatch', { detail: { pluginVersion, cloudVersion } }))
+        }
+      }
       return data
     }
 
@@ -2690,10 +2698,23 @@ window.__ModuleLoader__.load({
     function DshbotPage() {
       const [dot, setDot] = React.useState(() => profile?.sessionId ? profile : null)
       const [failure, setFailure] = React.useState('')
+      const [failureCode, setFailureCode] = React.useState('')
+      const [versionWarn, setVersionWarn] = React.useState(null)
+      const [setupUrl, setSetupUrl] = React.useState('http://127.0.0.1:13080')
+      const [setupToken, setSetupToken] = React.useState('')
+      const [setupBusy, setSetupBusy] = React.useState(false)
+      const [setupError, setSetupError] = React.useState('')
+      const [setupNote, setSetupNote] = React.useState('')
       const [attempt, retry] = React.useReducer(n => n + 1, 0)
+      React.useEffect(() => {
+        const onMismatch = event => setVersionWarn(event.detail ?? null)
+        window.addEventListener('dshbot:version-mismatch', onMismatch)
+        return () => window.removeEventListener('dshbot:version-mismatch', onMismatch)
+      }, [])
       React.useEffect(() => {
         let disposed = false
         setFailure('')
+        setFailureCode('')
         loadProfile().then(async next => {
           if (disposed) return
           if (!next.sessionId) {
@@ -2711,9 +2732,35 @@ window.__ModuleLoader__.load({
             setDot(null)
           }
           setFailure(err.message)
+          setFailureCode(err.code ?? '')
         })
         return () => { disposed = true }
       }, [attempt])
+
+      const submitSetup = async event => {
+        event.preventDefault()
+        setSetupBusy(true)
+        setSetupError('')
+        setSetupNote('')
+        try {
+          const result = await api('/bridge/config', { url: setupUrl.trim(), token: setupToken.trim() })
+          setSetupToken('')
+          if (result.versionMismatch) {
+            setVersionWarn({ pluginVersion: result.pluginVersion, cloudVersion: result.cloudVersion })
+          }
+          if (result.overriddenByEnv) {
+            setSetupNote('已保存到本地配置文件，但当前进程设置了 DSHBOT_CLOUD_URL / DSHBOT_CLOUD_TOKEN 环境变量，环境变量优先级更高。')
+          } else {
+            retry()
+          }
+        } catch (err) {
+          setSetupError(err.message)
+        } finally {
+          setSetupBusy(false)
+        }
+      }
+
+      const showSetup = failureCode === 'cloud_not_configured' || failureCode === 'cloud_credentials_rejected'
 
       const saveDot = async payload => {
         const result = await api('/dot/save', payload)
@@ -2728,7 +2775,11 @@ window.__ModuleLoader__.load({
       }
 
       return h('div', { className: 'dshbot-page' },
-        failure && h('div', { className: 'dshbot-boot-toast', role: 'alert' },
+        versionWarn && h('div', { className: 'dshbot-boot-toast', role: 'status' },
+          h('span', { className: 'dshbot-boot-toast-msg' },
+            `版本不兼容提示：插件 ${versionWarn.pluginVersion || '?'} 与云端服务 ${versionWarn.cloudVersion || '?'} 的主/次版本不一致，建议同步升级。`),
+          h('button', { type: 'button', className: 'dshbot-ghost', onClick: () => setVersionWarn(null) }, '知道了')),
+        failure && !showSetup && h('div', { className: 'dshbot-boot-toast', role: 'alert' },
           h('span', { className: 'dshbot-boot-toast-msg' }, failure),
           h('button', { type: 'button', className: 'dshbot-ghost', onClick: retry }, '重试')),
         dot ? h(DotSession, {
@@ -2737,6 +2788,30 @@ window.__ModuleLoader__.load({
             try { const next = await loadProfile(); setDot(next) } catch { /* keep the current profile */ }
           },
         })
+          : showSetup
+            ? h('div', { className: 'dshbot-blank' },
+                h('form', { className: 'dshbot-setup', onSubmit: submitSetup },
+                  h('h2', null, '连接 DshbOT 云端服务'),
+                  h('p', { className: 'dshbot-setup-hint' }, failure),
+                  h('label', null,
+                    h('span', null, '云端服务地址（或本地 SSH 隧道）'),
+                    h('input', {
+                      type: 'url', required: true, placeholder: 'http://127.0.0.1:13080',
+                      value: setupUrl, onChange: e => setSetupUrl(e.target.value),
+                    })),
+                  h('label', null,
+                    h('span', null, 'API Token（与云端 DSHBOT_API_TOKEN 一致）'),
+                    h('input', {
+                      type: 'password', required: true, placeholder: '输入云端固定 Token',
+                      value: setupToken, onChange: e => setSetupToken(e.target.value),
+                    })),
+                  setupError && h('p', { className: 'dshbot-setup-err', role: 'alert' }, setupError),
+                  setupNote && h('p', { className: 'dshbot-setup-hint', role: 'status' }, setupNote),
+                  h('div', { className: 'dshbot-setup-actions' },
+                    h('button', { type: 'submit', className: 'dshbot-primary', disabled: setupBusy },
+                      setupBusy ? '测试并保存中…' : '测试并保存'),
+                    h('button', { type: 'button', className: 'dshbot-ghost', onClick: retry, disabled: setupBusy }, '重试')),
+                  h('small', { className: 'dshbot-setup-hint' }, 'Token 仅保存在本地 DSH 宿主的 bridge.json（0600），不会进入浏览器响应或日志。')))
           : h('div', { className: 'dshbot-blank' },
               h('div', { className: 'dshbot-boot', role: 'status', 'aria-live': 'polite' },
                 !failure && h(DotRing, { large: true }),
@@ -2745,6 +2820,13 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .dshbot-management{padding:12px 22px 32px;max-width:760px;box-sizing:border-box;overflow:auto;height:100%;font-size:13px}
+.dshbot-setup{display:grid;gap:12px;width:min(420px,92vw);padding:20px 22px;border:1px solid color-mix(in oklab,currentColor 16%,transparent);border-radius:14px;background:var(--dsw-alias-bg-base,light-dark(#fff,#18181b));text-align:left}
+.dshbot-setup h2{margin:0;font-size:16px}
+.dshbot-setup label{display:grid;gap:5px;font-size:12px}
+.dshbot-setup input{box-sizing:border-box;width:100%;padding:8px 10px;border-radius:8px;border:1px solid color-mix(in oklab,currentColor 20%,transparent);background:transparent;color:inherit;font:inherit}
+.dshbot-setup-hint{margin:0;font-size:12px;opacity:.72;line-height:1.45}
+.dshbot-setup-err{margin:0;font-size:12px;color:#e5484d}
+.dshbot-setup-actions{display:flex;gap:8px;align-items:center}
 .dshbot-management h2{font-size:18px}
 .dshbot-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:16px;padding:16px;border:1px solid color-mix(in oklab,currentColor 15%,transparent);border-radius:12px}
 .dshbot-stat{display:grid;gap:5px}

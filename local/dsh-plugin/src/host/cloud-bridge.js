@@ -11,12 +11,32 @@
  * requests get a 503 naming the missing/invalid variable so the panel can show
  * a clear diagnostic instead of failing on startup.
  */
-import { readFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const require = createRequire(import.meta.url)
+const PLUGIN_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+    return String(pkg.version ?? '')
+  } catch {
+    return ''
+  }
+})()
+
+function majorMinor(version) {
+  const m = /^(\d+)\.(\d+)/.exec(String(version ?? '').trim())
+  return m ? `${m[1]}.${m[2]}` : null
+}
+
+function versionsIncompatible(pluginVersion, cloudVersion) {
+  const a = majorMinor(pluginVersion)
+  const b = majorMinor(cloudVersion)
+  return Boolean(a && b && a !== b)
+}
+
 const ROUTE = '/dshbot-api'
 const DEFAULT_TIMEOUT_MS = 180_000
 const DEFAULT_BODY_LIMIT = 4 * 1024 * 1024
@@ -411,6 +431,110 @@ export function applyCloudBridge(ctx, options = {}) {
     if (admitted?.principal?.kind !== 'owner' || admitted.signal?.aborted) {
       return json(res, 403, { error: 'forbidden' })
     }
+    const routePath = requestPath(req).split('?')[0]
+    if (routePath === `${ROUTE}/bridge/status` && (req.method ?? 'GET') === 'GET') {
+      const envUrl = configOptions.url ?? process.env.DSHBOT_CLOUD_URL
+      const envToken = configOptions.token ?? process.env.DSHBOT_CLOUD_TOKEN
+      const hasEnv = envUrl !== undefined || envToken !== undefined
+      const cfg = currentConfig(configOptions)
+      let cloudVersion = null
+      let reachable = false
+      if (cfg.error === undefined) {
+        try {
+          const healthRes = await fetch(`${cfg.baseUrl}/dshbot-health`, {
+            method: 'GET',
+            redirect: 'manual',
+            signal: AbortSignal.timeout(2_500),
+          })
+          if (healthRes.ok) {
+            const hData = await healthRes.json().catch(() => null)
+            reachable = hData?.plugin === 'dshbot'
+            cloudVersion = typeof hData?.version === 'string' ? hData.version : null
+          }
+        } catch { /* cloud unreachable or slow */ }
+      }
+      return json(res, 200, {
+        configured: cfg.error === undefined,
+        url: cfg.error === undefined ? cfg.baseUrl : null,
+        source: hasEnv ? 'env' : (cfg.error === undefined ? 'file' : 'none'),
+        pluginVersion: PLUGIN_VERSION || null,
+        cloudVersion,
+        reachable,
+        versionMismatch: versionsIncompatible(PLUGIN_VERSION, cloudVersion),
+      })
+    }
+    if (routePath === `${ROUTE}/bridge/config` && (req.method ?? 'GET') === 'POST') {
+      let rawBody
+      try {
+        rawBody = await readBody(req, 16 * 1024)
+      } catch (error) {
+        return json(res, error.status === 413 ? 413 : 400, { error: error.message })
+      }
+      let input
+      try {
+        input = JSON.parse(rawBody ? rawBody.toString('utf8') : '{}')
+      } catch {
+        return json(res, 400, { error: '请求体必须是合法 JSON' })
+      }
+      const resolved = resolveConfig(input?.url, input?.token)
+      if (resolved.error !== undefined) {
+        return json(res, 400, { error: resolved.error, code: 'invalid_config', missing: resolved.missing })
+      }
+      let cloudVersion = null
+      try {
+        const healthRes = await fetch(`${resolved.baseUrl}/dshbot-health`, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: AbortSignal.timeout(8_000),
+        })
+        if (healthRes.status >= 300 && healthRes.status < 400) {
+          return json(res, 502, { error: '目标地址返回了重定向，请直接填写最终的云端服务地址。', code: 'cloud_redirect_refused' })
+        }
+        if (!healthRes.ok) {
+          return json(res, 502, { error: `无法验证目标服务健康状态（HTTP ${healthRes.status}）。`, code: 'cloud_unreachable' })
+        }
+        const hData = await healthRes.json().catch(() => null)
+        if (hData?.plugin !== 'dshbot') {
+          return json(res, 502, { error: '该地址不是 DshbOT 云端服务（/dshbot-health 返回不匹配）。', code: 'cloud_unreachable' })
+        }
+        cloudVersion = typeof hData?.version === 'string' ? hData.version : null
+      } catch {
+        return json(res, 502, { error: '无法连接目标地址，请检查 URL、网络或 SSH 隧道是否已开启。', code: 'cloud_unreachable' })
+      }
+      try {
+        const stateRes = await fetch(`${resolved.baseUrl}${ROUTE}/state`, {
+          method: 'GET',
+          headers: { authorization: `Bearer ${resolved.token}` },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(8_000),
+        })
+        if (stateRes.status === 401 || stateRes.status === 403) {
+          return json(res, 502, { error: '云端服务拒绝了该 Token，请确认与云端 DSHBOT_API_TOKEN 一致。', code: 'cloud_credentials_rejected' })
+        }
+        if (!stateRes.ok) {
+          return json(res, 502, { error: `鉴权探测失败（HTTP ${stateRes.status}）。`, code: 'cloud_unreachable' })
+        }
+      } catch {
+        return json(res, 502, { error: '验证 Token 时连接云端失败。', code: 'cloud_unreachable' })
+      }
+      const targetPath = configFilePath(configOptions)
+      try {
+        mkdirSync(dirname(targetPath), { recursive: true })
+        writeFileSync(targetPath, JSON.stringify({ url: resolved.baseUrl, token: resolved.token }, null, 2) + '\n', { mode: 0o600 })
+        try { chmodSync(targetPath, 0o600) } catch { /* windows ACL handled by user profile */ }
+      } catch (error) {
+        return json(res, 500, { error: `写入本地配置文件失败：${error?.code ?? error?.message ?? '未知错误'}` })
+      }
+      const overriddenByEnv = process.env.DSHBOT_CLOUD_URL !== undefined || process.env.DSHBOT_CLOUD_TOKEN !== undefined
+      return json(res, 200, {
+        ok: true,
+        url: resolved.baseUrl,
+        cloudVersion,
+        pluginVersion: PLUGIN_VERSION || null,
+        versionMismatch: versionsIncompatible(PLUGIN_VERSION, cloudVersion),
+        overriddenByEnv,
+      })
+    }
     const config = currentConfig(configOptions)
     if (config.error !== undefined) {
       return json(res, 503, {
@@ -511,11 +635,25 @@ export function applyCloudBridge(ctx, options = {}) {
       const rewritten = rewriteTransportResponse(payload, contentType)
       finalPayload = rewritten.payload
     }
-    res.writeHead(upstream.status, {
+    const responseHeaders = {
       'content-type': contentType,
       'cache-control': 'no-store',
       'content-length': finalPayload.length,
-    })
+    }
+    if (PLUGIN_VERSION) responseHeaders['x-dshbot-plugin-version'] = PLUGIN_VERSION
+    if (routePath === `${ROUTE}/state` && contentType.includes('application/json')) {
+      try {
+        const parsed = JSON.parse(finalPayload.toString('utf8'))
+        const cloudVer = typeof parsed?.version === 'string' ? parsed.version : null
+        if (cloudVer) {
+          responseHeaders['x-dshbot-cloud-version'] = cloudVer
+          if (versionsIncompatible(PLUGIN_VERSION, cloudVer)) {
+            responseHeaders['x-dshbot-version-mismatch'] = '1'
+          }
+        }
+      } catch { /* ignore non-JSON payload */ }
+    }
+    res.writeHead(upstream.status, responseHeaders)
     res.end(finalPayload)
   }
   const registration = { kind: 'prefix', path: ROUTE, auth: 'required', handler }
