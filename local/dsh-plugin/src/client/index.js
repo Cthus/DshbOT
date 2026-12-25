@@ -526,7 +526,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'dshbot-section-head' },
                   h('span', { className: 'dshbot-muted' }, '按云端时区自动执行'),
                   h('button', { className: 'dshbot-ghost', type: 'button', onClick: addSchedule }, '+ 添加')),
-                draft.schedules.length === 0 && h('div', { className: 'dshbot-muted' }, '还没有定时任务。'),
+                draft.schedules.length === 0 && h('div', { className: 'dshbot-muted' }, '还没有定时任务。直接对 Dot 说「每天早上 9 点帮我……」即可创建。'),
                 draft.schedules.map((task, index) => {
                   const days = selectedWeekdays(task)
                   const dayLabel = days.length === 7 ? '每天' : days.map(v => WEEKDAYS.find(([d]) => d === v)?.[1] ?? '').join('、')

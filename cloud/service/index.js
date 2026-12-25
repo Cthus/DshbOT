@@ -1085,6 +1085,7 @@ export async function apply(ctx, options = {}) {
     const titles = (dot.activities ?? []).map((item) => `「${item.title}」`).join('、') || '无'
     return `[活动] 当前活动：「${current?.title ?? '未命名'}」；已有活动：${titles}。活动用于隔离上下文：` +
       '用户开启明显不同的话题或新任务时，调用 dshbot_activity 新建并切换活动；回到已有话题时切换回对应活动；' +
+      '用户要求创建、查看、修改、暂停或删除定时任务时，调用 dshbot_schedule 工具处理，不要让用户去设置页面手动填写。' +
       '同一话题的追问留在当前活动，不要重复新建。'
   }
 
@@ -1502,6 +1503,108 @@ export async function apply(ctx, options = {}) {
     }))
   }
   registerActivityTool()
+
+  const formatScheduleSummary = (task, dot) => {
+    const days = Array.isArray(task.weekdays) && task.weekdays.length > 0
+      ? `周${task.weekdays.map(d => '一二三四五六日'[d - 1] ?? d).join('、')}`
+      : '每天'
+    const act = task.activityId ? activityById(dot.activities, task.activityId)?.title : ''
+    return `- [${task.enabled ? '启用' : '停用'}] ${task.id} · ${task.title || '未命名任务'}（${days} ${task.time}${act ? ` · 活动：${act}` : ''}）`
+  }
+
+  const registerScheduleTool = () => {
+    const tools = ctx.tools ?? ctx.get?.('tools')
+    if (!tools || typeof tools.register !== 'function') return
+    ctx.effect(() => tools.register({
+      name: 'dshbot_schedule',
+      description: '管理当前 Dot 的定时任务：列出、创建、修改（时间/星期/内容/启停）或删除。用户用自然语言说定时提醒或每日/每周任务时直接调用本工具。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['action'],
+        properties: {
+          action: { type: 'string', required: true, enum: ['list', 'create', 'update', 'delete'], description: 'list 列出；create 新建；update 修改或启停；delete 删除。' },
+          id: { type: 'string', description: 'update/delete 时的任务 id（可先 list 查看）。' },
+          title: { type: 'string', description: '任务名称，如「GitHub 日报」；update/delete 找不到 id 时也可按名称唯一匹配。' },
+          prompt: { type: 'string', description: '到点执行的具体指令。' },
+          time: { type: 'string', description: '24 小时制执行时间，格式 HH:MM（如 09:00、20:30）。' },
+          weekdays: { type: 'array', items: { type: 'integer' }, description: 'ISO 星期 1-7（周一=1…周日=7）；空数组或不填表示每天。' },
+          enabled: { type: 'boolean', description: '是否启用；create 默认为 true。' },
+          activityId: { type: 'string', description: '可选，归属的活动 id；留空自动归入每日计划活动。' },
+        },
+      },
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+      async execute(args, exec) {
+        const dot = dotForSession(exec.agent?.session?.id)
+        if (!dot) throw new Error('dshbot_schedule 只能在 Dot 对话里使用')
+        const action = String(args?.action ?? '')
+        const list = Array.isArray(dot.schedules) ? dot.schedules : []
+        const findTarget = () => {
+          const id = String(args?.id ?? '').trim()
+          if (id) return list.find(item => item.id === id) ?? null
+          const title = String(args?.title ?? '').trim()
+          if (!title) return null
+          const matches = list.filter(item => item.title === title)
+          if (matches.length === 1) return matches[0]
+          if (matches.length > 1) throw new Error(`存在多个名为「${title}」的任务，请先 list 并传 id`)
+          return null
+        }
+        if (action === 'list') {
+          if (list.length === 0) return '当前没有定时任务。'
+          return `共 ${list.length} 个定时任务：\n` + list.map(task => formatScheduleSummary(task, dot)).join('\n')
+        }
+        if (action === 'create') {
+          const prompt = String(args?.prompt ?? '').trim()
+          if (!prompt) throw new Error('create 需要提供 prompt（到点执行的内容）')
+          const raw = {
+            title: String(args?.title ?? '').trim(),
+            prompt,
+            time: String(args?.time ?? '09:00').trim(),
+            weekdays: Array.isArray(args?.weekdays) ? args.weekdays : [],
+            enabled: args?.enabled !== false,
+            activityId: typeof args?.activityId === 'string' ? args.activityId.trim() : '',
+          }
+          if (raw.activityId && !activityById(dot.activities, raw.activityId)) {
+            throw new Error(`找不到活动 ${raw.activityId}`)
+          }
+          dot.schedules = normalizeSchedules([...list, raw], list)
+          const created = dot.schedules[dot.schedules.length - 1]
+          await persist(true)
+          return `已创建定时任务：\n${formatScheduleSummary(created, dot)}`
+        }
+        if (action === 'update') {
+          const target = findTarget()
+          if (!target) throw new Error('未找到要修改的定时任务，请先 list 确认 id 或名称')
+          const next = { ...target }
+          if (args?.title !== undefined) next.title = String(args.title).trim()
+          if (args?.prompt !== undefined) next.prompt = String(args.prompt).trim()
+          if (args?.time !== undefined) next.time = String(args.time).trim()
+          if (args?.weekdays !== undefined) next.weekdays = Array.isArray(args.weekdays) ? args.weekdays : []
+          if (args?.enabled !== undefined) next.enabled = args.enabled === true
+          if (args?.activityId !== undefined) {
+            const aid = String(args.activityId ?? '').trim()
+            if (aid && !activityById(dot.activities, aid)) throw new Error(`找不到活动 ${aid}`)
+            next.activityId = aid
+          }
+          dot.schedules = normalizeSchedules(list.map(item => item.id === target.id ? next : item), list)
+          const updated = dot.schedules.find(item => item.id === target.id) ?? next
+          await persist(true)
+          return `已更新定时任务：\n${formatScheduleSummary(updated, dot)}`
+        }
+        if (action === 'delete') {
+          const target = findTarget()
+          if (!target) throw new Error('未找到要删除的定时任务，请先 list 确认 id 或名称')
+          dot.schedules = list.filter(item => item.id !== target.id)
+          await persist(true)
+          return `已删除定时任务「${target.title || target.id}」。`
+        }
+        throw new Error('action 只能是 list、create、update 或 delete')
+      },
+    }, {
+      when: ({ agent }) => Boolean(dotForSession(agent?.session?.id)),
+    }))
+  }
+  registerScheduleTool()
 
   // Local DSH Session communication is not available in cloud-only mode: the
   // cloud service cannot discover DSH sessions on the user's device. The
