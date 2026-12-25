@@ -1,0 +1,13 @@
+{
+  "name": "dshbot-v4",
+  "version": "4.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./host/index.js",
+  "dependencies": {
+    "@dshbot/protocol": "file:../protocol"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

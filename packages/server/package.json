@@ -1,0 +1,18 @@
+{
+  "name": "@dshbot/server",
+  "version": "4.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/server.js",
+  "bin": {
+    "dshbot-server": "./src/main.js"
+  },
+  "dependencies": {
+    "@dshbot/protocol": "file:../protocol",
+    "@dshbot/agent": "file:../agent"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/*.test.mjs"
+  }
+}
