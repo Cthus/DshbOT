@@ -1,0 +1,27 @@
+[Unit]
+Description=DshbOT v4 standalone SQLite cloud service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dshbot
+Group=dshbot
+WorkingDirectory=/opt/dshbot-v4
+Environment=NODE_ENV=production
+Environment=TZ=Asia/Hong_Kong
+Environment=DSHBOT_BIND=127.0.0.1
+Environment=DSHBOT_PORT=13081
+Environment=DSHBOT_DATA_DIR=/var/lib/dshbot-v4
+EnvironmentFile=-/etc/dshbot/dshbot-v4.env
+ExecStart=/usr/bin/node /opt/dshbot-v4/packages/server/src/main.js
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=25
+UMask=0077
+StateDirectory=dshbot-v4
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

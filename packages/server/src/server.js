@@ -21,6 +21,8 @@ import { openDatabase } from './db/database.js'
 import { createEventHub } from './events.js'
 import { checkBearer, matchPath, readJson, sendJson } from './http.js'
 import { createScheduler } from './scheduler.js'
+import { createMailboxService } from './mailbox.js'
+import { createBrowserService } from './browser.js'
 
 export function createV4Server({
   dbPath,
@@ -39,6 +41,17 @@ export function createV4Server({
   let activeAbort = null
   let activeRunPromise = null
 
+  const browser = createBrowserService({ db })
+  const mailbox = createMailboxService({
+    db,
+    emit: events.emit,
+    onInboundMessage: (msg) => {
+      if (!activeAbort) {
+        try { startTurn({ triggerMessage: msg, topicId: msg.topicId ?? null }) } catch { /* ignore */ }
+      }
+    },
+  })
+
   function statePayload() {
     return {
       version: API_VERSION,
@@ -48,7 +61,7 @@ export function createV4Server({
       timeZone,
       running: Boolean(activeAbort),
       latestSeq: db.messages.latestSeq(),
-      dot: db.dot.get(),
+      dot: { ...db.dot.get(), browserTransport: browser.transport() },
       topics: db.topics.list(),
       schedulesCount: db.schedules.list().length,
       memoriesCount: db.memories.list().length,
@@ -69,6 +82,9 @@ export function createV4Server({
       topicId,
       signal: controller.signal,
       maxSteps,
+      services: {
+        sendEmail: (args) => mailbox.send(args),
+      },
     }).finally(() => {
       if (activeAbort === controller) {
         activeAbort = null
@@ -86,6 +102,7 @@ export function createV4Server({
     onHeartbeat: () => {
       lastCheckAt = Date.now()
       events.heartbeat()
+      if (!activeAbort) void mailbox.checkInbound().catch(() => {})
     },
     onFire: async (sch) => {
       if (activeAbort) return
@@ -290,6 +307,40 @@ export function createV4Server({
         events.emit(SSE_EVENTS.SCHEDULE_UPDATED, { schedules: db.schedules.list() })
         return sendJson(res, 200, { ok: true })
       }
+    }
+
+    // Mailbox
+    if (sub === '/mailbox' && method === 'GET') {
+      return sendJson(res, 200, { mailbox: mailbox.getPublic(), messages: mailbox.list() })
+    }
+    if (sub === '/mailbox/config' && (method === 'POST' || method === 'PATCH')) {
+      const saved = mailbox.saveConfig(await readJson(req))
+      return sendJson(res, 200, { mailbox: saved })
+    }
+    if (sub === '/mailbox/send' && method === 'POST') {
+      const result = await mailbox.send(await readJson(req))
+      return sendJson(res, 200, result)
+    }
+    if (sub === '/mailbox/simulate' && method === 'POST') {
+      const result = mailbox.simulateInbound(await readJson(req))
+      return sendJson(res, 201, result)
+    }
+    if (sub === '/mailbox/check' && method === 'POST') {
+      const result = await mailbox.checkInbound()
+      return sendJson(res, 200, result)
+    }
+    if (sub === '/mailbox/test' && method === 'POST') {
+      const body = await readJson(req)
+      const result = await mailbox.test(body.mailbox)
+      return sendJson(res, 200, result)
+    }
+
+    // Cloud Browser
+    if (sub === '/browser/status' && method === 'GET') {
+      return sendJson(res, 200, await browser.status())
+    }
+    if (sub === '/browser/sleep' && method === 'POST') {
+      return sendJson(res, 200, await browser.sleep())
     }
 
     throw notFound('接口不存在')

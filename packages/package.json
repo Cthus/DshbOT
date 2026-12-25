@@ -10,6 +10,10 @@
     "plugin"
   ],
   "scripts": {
+    "build:plugin": "node ../scripts/build-plugin.mjs",
     "test": "node --test protocol/test/*.test.mjs server/test/*.test.mjs plugin/test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

@@ -1,0 +1,68 @@
+import React from 'react'
+import { api } from '../api.js'
+
+const h = React.createElement
+
+export function MailboxPanel({ onClose }) {
+  const [mailbox, setMailbox] = React.useState(null)
+  const [items, setItems] = React.useState([])
+  const [to, setTo] = React.useState('')
+  const [subject, setSubject] = React.useState('')
+  const [text, setText] = React.useState('')
+  const [note, setNote] = React.useState('')
+  const [error, setError] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+
+  const refresh = React.useCallback(async () => {
+    try {
+      const { data } = await api('/mailbox')
+      setMailbox(data.mailbox || null)
+      setItems(data.messages || [])
+      setError('')
+    } catch (err) {
+      setError(err.message)
+    }
+  }, [])
+
+  React.useEffect(() => { void refresh() }, [refresh])
+
+  const send = async (e) => {
+    e.preventDefault()
+    if (!to.trim() || !text.trim() || busy) return
+    setBusy(true); setError(''); setNote('')
+    try {
+      await api('/mailbox/send', { method: 'POST', body: { to: to.trim(), subject: subject.trim(), text: text.trim() } })
+      setNote('已发送'); setSubject(''); setText('')
+      await refresh()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return h('aside', { className: 'v4-drawer', 'aria-label': '独立邮箱' },
+    h('div', { className: 'v4-drawer-head' },
+      h('strong', null, '独立邮箱'),
+      h('button', { type: 'button', className: 'v4-ghost-btn', onClick: () => void refresh() }, '刷新'),
+      h('button', { type: 'button', className: 'v4-icon-btn', 'aria-label': '关闭', onClick: onClose }, '×')),
+    h('div', { className: 'v4-run-detail' },
+      mailbox && h('div', { className: 'v4-muted' },
+        mailbox.enabled ? `模式：${mailbox.mode} · ${mailbox.address || '未设置地址'}` : '邮箱尚未启用'),
+      error && h('div', { className: 'v4-error' }, error),
+      note && h('div', { className: 'v4-muted' }, note),
+      h('form', { className: 'v4-form-stack', onSubmit: send },
+        h('input', { value: to, placeholder: '收件人邮箱', onChange: (e) => setTo(e.target.value) }),
+        h('input', { value: subject, placeholder: '主题', onChange: (e) => setSubject(e.target.value) }),
+        h('textarea', { value: text, rows: 3, placeholder: '正文…', onChange: (e) => setText(e.target.value) }),
+        h('button', { type: 'submit', className: 'v4-primary-btn', disabled: busy || !to.trim() || !text.trim() }, '发送')),
+      h('div', { className: 'v4-run-sec' },
+        h('h4', null, `最近记录 (${items.length})`),
+        items.length === 0 && h('p', { className: 'v4-muted' }, '暂无邮件'),
+        items.map((m) => h('div', { key: m.id, className: 'v4-run-card' },
+          h('div', { className: 'v4-run-card-top' },
+            h('span', { className: 'v4-badge' }, m.direction === 'in' ? '收信' : '发信'),
+            h('time', null, new Date(m.created_at).toLocaleString('zh-CN'))),
+          h('div', { className: 'v4-run-card-title' }, m.subject || '(无主题)'),
+          h('div', { className: 'v4-run-card-sub' }, `${m.from_addr} → ${m.to_addr}`))))))
+}

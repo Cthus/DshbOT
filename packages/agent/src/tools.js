@@ -6,7 +6,7 @@ import {
   validateTopicInput,
 } from '@dshbot/protocol'
 
-export function createToolRegistry({ db, emit }) {
+export function createToolRegistry({ db, emit, services = {} }) {
   const definitions = [
     {
       type: 'function',
@@ -87,6 +87,23 @@ export function createToolRegistry({ db, emit }) {
         },
       },
     },
+    ...(typeof services.sendEmail === 'function' ? [{
+      type: 'function',
+      function: {
+        name: 'send_email',
+        description: '使用 Dot 的独立邮箱发送邮件。',
+        parameters: {
+          type: 'object',
+          properties: {
+            to: { type: 'string', description: '收件人邮箱地址' },
+            subject: { type: 'string', description: '邮件主题' },
+            text: { type: 'string', description: '邮件正文' },
+            inReplyTo: { type: 'string', description: '可选，回复的 Message-ID' },
+          },
+          required: ['to', 'subject', 'text'],
+        },
+      },
+    }] : []),
   ]
 
   async function execute(name, args, ctx) {
@@ -169,6 +186,10 @@ export function createToolRegistry({ db, emit }) {
         emit(SSE_EVENTS.SCHEDULE_UPDATED, { schedules: db.schedules.list() })
         return { ok: deleted }
       }
+    }
+
+    if (name === 'send_email' && typeof services.sendEmail === 'function') {
+      return services.sendEmail(args)
     }
 
     return { ok: false, error: `未知工具：${name}` }

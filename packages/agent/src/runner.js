@@ -10,8 +10,9 @@ export async function runAgentTurn({
   topicId = null,
   signal,
   maxSteps = LIMITS.DEFAULT_MAX_STEPS,
+  services = {},
 }) {
-  const registry = createToolRegistry({ db, emit })
+  const registry = createToolRegistry({ db, emit, services })
   let currentTopicId = topicId
   let plan = []
   const steps = []

@@ -4,6 +4,8 @@ import { SafeMarkdown } from './components/Markdown.js'
 import { MessageItem } from './components/MessageItem.js'
 import { Composer } from './components/Composer.js'
 import { RunDrawer } from './components/RunDrawer.js'
+import { MailboxPanel } from './components/MailboxPanel.js'
+import { BrowserPanel } from './components/BrowserPanel.js'
 import { SettingsModal } from './components/SettingsModal.js'
 
 const h = React.createElement
@@ -23,7 +25,7 @@ export function App({ markdownRenderer, labels }) {
   const [replyTo, setReplyTo] = React.useState(null)
   const [targetTopicId, setTargetTopicId] = React.useState(null)
   const [sending, setSending] = React.useState(false)
-  const [drawerOpen, setDrawerOpen] = React.useState(false)
+  const [sidePanel, setSidePanel] = React.useState('')
   const [settingsOpen, setSettingsOpen] = React.useState(false)
   const [error, setError] = React.useState('')
   const [connected, setConnected] = React.useState(false)
@@ -160,7 +162,9 @@ export function App({ markdownRenderer, labels }) {
           h('option', { value: 'all' }, '全部对话'),
           topics.map((t) => h('option', { key: t.id, value: t.id }, t.title))),
         h('div', { className: 'v4-head-actions' },
-          h('button', { type: 'button', className: 'v4-ghost-btn', onClick: () => setDrawerOpen((v) => !v) }, '运行记录'),
+          h('button', { type: 'button', className: 'v4-ghost-btn', onClick: () => setSidePanel((p) => p === 'runs' ? '' : 'runs') }, '运行记录'),
+          h('button', { type: 'button', className: 'v4-ghost-btn', onClick: () => setSidePanel((p) => p === 'mail' ? '' : 'mail') }, '邮箱'),
+          h('button', { type: 'button', className: 'v4-ghost-btn', onClick: () => setSidePanel((p) => p === 'browser' ? '' : 'browser') }, '浏览器'),
           h('button', { type: 'button', className: 'v4-ghost-btn', onClick: () => setSettingsOpen(true) }, '设置'))),
       error && h('div', { className: 'v4-error-banner', role: 'alert' }, error),
       h('div', { className: 'v4-thread', ref: threadRef, role: 'log' },
@@ -196,13 +200,15 @@ export function App({ markdownRenderer, labels }) {
         onSend: () => void send(),
         onStop: () => void stop(),
       })),
-    drawerOpen && h(RunDrawer, {
+    sidePanel === 'runs' && h(RunDrawer, {
       runs,
       topics,
-      onClose: () => setDrawerOpen(false),
+      onClose: () => setSidePanel(''),
       markdownRenderer,
       labels,
     }),
+    sidePanel === 'mail' && h(MailboxPanel, { onClose: () => setSidePanel('') }),
+    sidePanel === 'browser' && h(BrowserPanel, { onClose: () => setSidePanel('') }),
     settingsOpen && h(SettingsModal, {
       dot,
       memories,

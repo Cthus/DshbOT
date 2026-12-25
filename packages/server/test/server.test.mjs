@@ -103,6 +103,43 @@ test('v4 server handles topics, full long messages, replies, tool calls, and SSE
     const { message: followUp } = await replyRes.json()
     assert.equal(followUp.replyToId, userMsg.id)
     assert.ok(followUp.replyExcerpt.length > 0)
+
+    // Wait briefly so followUp run finishes before mailbox simulate
+    for (let i = 0; i < 40; i++) {
+      const st = await fetch(`${base}/api/v4/state`, { headers: auth }).then((r) => r.json())
+      if (!st.running) break
+      await new Promise((r) => setTimeout(r, 25))
+    }
+
+    // Mailbox local config, send, and simulate inbound
+    const mbCfg = await fetch(`${base}/api/v4/mailbox/config`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ enabled: true, mode: 'local', address: 'dot@dshbot.local' }),
+    }).then((r) => r.json())
+    assert.equal(mbCfg.mailbox.enabled, true)
+
+    const mbSend = await fetch(`${base}/api/v4/mailbox/send`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ to: 'alice@example.com', subject: 'Hello', text: '测试发信' }),
+    }).then((r) => r.json())
+    assert.equal(mbSend.ok, true)
+    assert.equal(mbSend.local, true)
+
+    const mbSim = await fetch(`${base}/api/v4/mailbox/simulate`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ from: 'alice@example.com', subject: 'Re: Hello', text: '收到啦' }),
+    })
+    assert.equal(mbSim.status, 201)
+
+    const mbList = await fetch(`${base}/api/v4/mailbox`, { headers: auth }).then((r) => r.json())
+    assert.equal(mbList.messages.length, 2)
+
+    // Cloud browser status endpoint
+    const br = await fetch(`${base}/api/v4/browser/status`, { headers: auth }).then((r) => r.json())
+    assert.equal(br.transport, 'off')
   } finally {
     await app.close()
   }
