@@ -618,7 +618,7 @@ window.__ModuleLoader__.load({
     }
 
     function DotChat({
-      dot, activities = [], activityId, attempt, onInvalid, onOpenBrowser, fontSize, onFontSize,
+      dot, activities = [], activityId, attempt, onInvalid, onOpenBrowser, onOpenPanel, fontSize, onFontSize,
       onSwitchActivity, onFollowActivity, onActivitiesChanged,
     }) {
       const [rows, setRows] = React.useState([])
@@ -643,6 +643,43 @@ window.__ModuleLoader__.load({
       const thread = React.useRef(null)
       const pinned = React.useRef(true)
       const fileInput = React.useRef(null)
+      const inputRef = React.useRef(null)
+      const plusRef = React.useRef(null)
+      const [plusOpen, setPlusOpen] = React.useState(false)
+      const [creatingActivity, setCreatingActivity] = React.useState(false)
+
+      React.useEffect(() => {
+        if (!plusOpen) return
+        const onPointerDown = event => {
+          if (plusRef.current && !plusRef.current.contains(event.target)) setPlusOpen(false)
+        }
+        const onKeyDown = event => {
+          if (event.key === 'Escape') setPlusOpen(false)
+        }
+        document.addEventListener('pointerdown', onPointerDown)
+        document.addEventListener('keydown', onKeyDown)
+        return () => {
+          document.removeEventListener('pointerdown', onPointerDown)
+          document.removeEventListener('keydown', onKeyDown)
+        }
+      }, [plusOpen])
+
+      const quickNewActivity = async () => {
+        setPlusOpen(false)
+        if (creatingActivity) return
+        setCreatingActivity(true)
+        try {
+          const title = '新活动 ' + (activities.length + 1)
+          const result = await api('/activities/save', { dotId: dot.id, title })
+          onActivitiesChanged?.(result.activities)
+          if (result.activity?.id) onSwitchActivity?.(result.activity.id)
+          onOpenPanel?.('activity')
+        } catch (err) {
+          setFailure(err.message)
+        } finally {
+          setCreatingActivity(false)
+        }
+      }
 
       const loadOlder = React.useRef(null)
       const wake = React.useRef(null)
@@ -1112,13 +1149,70 @@ window.__ModuleLoader__.load({
                 event.target.value = ''
               },
             }),
-            h('button', {
-              type: 'button', className: 'dshbot-attach', title: '添加图片（也可粘贴或拖入）', 'aria-label': '添加图片',
-              disabled: sending || imageBusy || attachments.length >= IMAGE_LIMIT,
-              onClick: () => fileInput.current?.click(),
-            }, imageBusy ? h('span', { className: 'dshbot-attach-busy', 'aria-hidden': true }, '…') : h(Icon, { name: 'plus' })),
+            h('div', { className: 'dshbot-plus-wrap', ref: plusRef },
+              plusOpen && h('div', { className: 'dshbot-plus-menu', role: 'menu', 'aria-label': '快捷操作' },
+                h('button', {
+                  type: 'button', role: 'menuitem',
+                  disabled: sending || imageBusy || attachments.length >= IMAGE_LIMIT,
+                  onClick: () => { setPlusOpen(false); fileInput.current?.click() },
+                },
+                  h('span', { className: 'dshbot-menu-ico' }, h(Icon, { name: 'image' })),
+                  h('span', { className: 'dshbot-menu-label' },
+                    h('strong', null, '上传图片'),
+                    h('small', null, `已选 ${attachments.length}/${IMAGE_LIMIT} · 也可直接粘贴或拖入`))),
+                h('button', {
+                  type: 'button', role: 'menuitem', disabled: creatingActivity,
+                  onClick: () => void quickNewActivity(),
+                },
+                  h('span', { className: 'dshbot-menu-ico' }, h(Icon, { name: 'plus' })),
+                  h('span', { className: 'dshbot-menu-label' },
+                    h('strong', null, '新建活动'),
+                    h('small', null, '开启独立上下文的话题'))),
+                h('div', { className: 'dshbot-menu-sep' }),
+                dot.browser && h('button', {
+                  type: 'button', role: 'menuitem',
+                  onClick: () => { setPlusOpen(false); onOpenBrowser?.() },
+                },
+                  h('span', { className: 'dshbot-menu-ico' }, h(Icon, { name: 'browser' })),
+                  h('span', { className: 'dshbot-menu-label' },
+                    h('strong', null, '云浏览器'),
+                    h('small', null, '查看或接管远端网页'))),
+                h('button', {
+                  type: 'button', role: 'menuitem',
+                  onClick: () => { setPlusOpen(false); onOpenPanel?.('activity') },
+                },
+                  h('span', { className: 'dshbot-menu-ico' }, h(Icon, { name: 'history' })),
+                  h('span', { className: 'dshbot-menu-label' },
+                    h('strong', null, '活动与任务'),
+                    h('small', null, '查看执行记录与切换话题'))),
+                h('button', {
+                  type: 'button', role: 'menuitem',
+                  onClick: () => { setPlusOpen(false); onOpenPanel?.('mail') },
+                },
+                  h('span', { className: 'dshbot-menu-ico' }, h(Icon, { name: 'mail' })),
+                  h('span', { className: 'dshbot-menu-label' },
+                    h('strong', null, '独立邮箱'),
+                    h('small', null, '收发与模拟邮件'))),
+                h('button', {
+                  type: 'button', role: 'menuitem',
+                  onClick: () => {
+                    setPlusOpen(false)
+                    setDraft(prev => prev ? `${prev}\n查看我的记忆` : '查看我的记忆')
+                    inputRef.current?.focus?.()
+                  },
+                },
+                  h('span', { className: 'dshbot-menu-ico' }, h(Icon, { name: 'settings' })),
+                  h('span', { className: 'dshbot-menu-label' },
+                    h('strong', null, '查看记忆'),
+                    h('small', null, '列出当前保存的长期记忆')))),
+              h('button', {
+                type: 'button', className: 'dshbot-attach' + (plusOpen ? ' is-open' : ''),
+                title: '快捷操作与上传图片', 'aria-label': '打开快捷菜单', 'aria-expanded': plusOpen,
+                disabled: sending || imageBusy,
+                onClick: () => setPlusOpen(open => !open),
+              }, imageBusy ? h('span', { className: 'dshbot-attach-busy', 'aria-hidden': true }, '…') : h(Icon, { name: 'plus' }))),
             h('textarea', {
-              className: 'dshbot-input', rows: 1, value: draft, disabled: sending,
+              ref: inputRef, className: 'dshbot-input', rows: 1, value: draft, disabled: sending,
               'aria-label': '给 ' + dot.name + ' 发消息', placeholder: '发消息给 ' + dot.name + '…',
               onChange: event => setDraft(event.target.value),
               onKeyDown: event => {
@@ -1159,6 +1253,10 @@ window.__ModuleLoader__.load({
       const [failed, setFailed] = React.useState(false)
       const [filter, setFilter] = React.useState('all')
       const [rename, setRename] = React.useState('')
+      const [editing, setEditing] = React.useState(false)
+      const [confirmDelete, setConfirmDelete] = React.useState(false)
+      const [newOpen, setNewOpen] = React.useState(false)
+      const [newTitle, setNewTitle] = React.useState('')
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState('')
       const renamedFor = React.useRef('')
@@ -1181,6 +1279,7 @@ window.__ModuleLoader__.load({
         return () => { disposed = true; clearTimeout(timer) }
       }, [dotId, activityId])
       React.useEffect(() => {
+        setConfirmDelete(false)
         if (renamedFor.current === activityId) return
         const current = activities.find(item => item.id === activityId)
         if (!current) return
@@ -1197,75 +1296,144 @@ window.__ModuleLoader__.load({
         } catch (error) { setNote(error.message) }
         finally { setBusy(false) }
       }
+      const createActivity = () => run(async () => {
+        const title = newTitle.trim()
+        if (!title) return
+        const result = await api('/activities/save', { dotId, title })
+        setActivities(result.activities)
+        setNewTitle('')
+        setNewOpen(false)
+        renamedFor.current = ''
+        onActivitiesChanged?.(result.activities)
+        if (result.activity?.id) onSelectActivity?.(result.activity.id)
+      })
       const renameCurrent = () => run(async () => {
         const result = await api('/activities/save', { dotId, id: activityId, title: rename })
         setActivities(result.activities)
+        setEditing(false)
         onActivitiesChanged?.(result.activities)
       })
       const removeCurrent = () => run(async () => {
         const result = await api('/activities/delete', { dotId, id: activityId })
         const next = result.activities.find(item => item.id !== activityId)
         setActivities(result.activities)
+        setEditing(false)
+        setConfirmDelete(false)
         renamedFor.current = ''
         onActivitiesChanged?.(result.activities)
         onSelectActivity?.(result.activeActivityId || next?.id || '')
       })
       const currentActivity = activities.find(item => item.id === activityId)
-      const date = time => new Date(time).toLocaleDateString('zh-CN', { timeZone: data.timeZone })
-      const statuses = { completed: '已完成', running: '执行中', blocked: '需要输入', aborted: '已停止', error: '失败', interrupted: '已中断' }
+      const date = time => new Date(time).toLocaleDateString('zh-CN', { timeZone: data?.timeZone })
+      const statuses = { completed: '已完成', running: '执行中', blocked: '等待输入', aborted: '已停止', error: '失败', interrupted: '已中断' }
       const stepStatus = { pending: '待做', in_progress: '进行中', completed: '完成', running: '进行中', done: '完成', error: '失败', interrupted: '中断' }
-      let day = ''
+      const statusGlyph = (status, scheduled) => {
+        if (scheduled && status !== 'running' && status !== 'error') return '⏰'
+        if (status === 'running') return '◉'
+        if (status === 'blocked') return '!'
+        if (status === 'completed') return '✓'
+        if (status === 'error' || status === 'interrupted') return '×'
+        return '·'
+      }
       const isScheduled = item => item.source === 'routine' || (!item.source && item.title.startsWith('（定时任务）'))
-      const rows = (data?.rows || []).filter(item => filter === 'all' || (filter === 'scheduled'
-        ? isScheduled(item) : item.status !== 'completed'))
+      const allRows = data?.rows || []
+      const countRunning = allRows.filter(item => item.status === 'running' || item.status === 'blocked').length
+      const countScheduled = allRows.filter(isScheduled).length
+      const countDone = allRows.filter(item => item.status === 'completed').length
+      const rows = allRows.filter(item => {
+        if (filter === 'running') return item.status === 'running' || item.status === 'blocked'
+        if (filter === 'scheduled') return isScheduled(item)
+        if (filter === 'done') return item.status === 'completed'
+        return true
+      })
+      let day = ''
       return h('div', { className: 'dshbot-activity' },
-        h('div', { className: 'dshbot-dialog-head' }, h('h2', null, '活动'),
-          h('button', { className: 'dshbot-icon', title: '关闭活动', onClick: onClose }, h(Icon, { name: 'close' }))),
+        h('div', { className: 'dshbot-dialog-head' },
+          h('div', { className: 'dshbot-act-head-title' },
+            h('h2', null, '活动'),
+            allRows.length > 0 && h('span', { className: 'dshbot-browser-pill' }, `${allRows.length}`)),
+          h('div', { className: 'dshbot-act-head-actions' },
+            h('button', {
+              type: 'button', className: 'dshbot-ghost dshbot-act-new-btn',
+              onClick: () => { setNewOpen(v => !v); setEditing(false) },
+            }, newOpen ? '取消' : '+ 新建'),
+            h('button', { className: 'dshbot-icon', title: '关闭活动', 'aria-label': '关闭活动', onClick: onClose }, h(Icon, { name: 'close' })))),
         h('div', { className: 'dshbot-activity-manage' },
-          h('div', { className: 'dshbot-activity-list', role: 'group', 'aria-label': '选择活动' },
-            activities.map(item => h('button', {
-              key: item.id, type: 'button',
-              className: 'dshbot-activity-chip' + (item.id === activityId ? ' is-on' : ''),
-              'aria-pressed': item.id === activityId,
-              onClick: () => { setFilter('all'); renamedFor.current = ''; onSelectActivity?.(item.id) },
-            }, item.title))),
-          currentActivity && h('div', { className: 'dshbot-activity-edit' },
+          newOpen && h('form', {
+            className: 'dshbot-activity-edit',
+            onSubmit: event => { event.preventDefault(); void createActivity() },
+          },
+            h('input', {
+              'aria-label': '新活动名称', value: newTitle, maxLength: 40, placeholder: '输入新活动名称…', autoFocus: true,
+              onChange: event => setNewTitle(event.target.value),
+            }),
+            h('button', { type: 'submit', className: 'dshbot-primary', disabled: busy || !newTitle.trim() }, '创建')),
+          activities.length > 0 && h('div', { className: 'dshbot-activity-bar' },
+            h('div', { className: 'dshbot-activity-list', role: 'group', 'aria-label': '选择活动' },
+              activities.map(item => h('button', {
+                key: item.id, type: 'button',
+                className: 'dshbot-activity-chip' + (item.id === activityId ? ' is-on' : ''),
+                'aria-pressed': item.id === activityId,
+                onClick: () => { setFilter('all'); setEditing(false); setConfirmDelete(false); renamedFor.current = ''; onSelectActivity?.(item.id) },
+              }, item.title))),
+            currentActivity && h('button', {
+              type: 'button', className: 'dshbot-ghost dshbot-act-edit-toggle',
+              title: '管理当前活动', 'aria-expanded': editing,
+              onClick: () => { setEditing(v => !v); setNewOpen(false); setConfirmDelete(false) },
+            }, editing ? '收起' : '管理')),
+          editing && currentActivity && h('form', {
+            className: 'dshbot-activity-edit',
+            onSubmit: event => { event.preventDefault(); void renameCurrent() },
+          },
             h('input', {
               'aria-label': '当前活动名称', value: rename, maxLength: 40, placeholder: '活动名称',
               onChange: event => setRename(event.target.value),
             }),
+            h('button', { type: 'submit', className: 'dshbot-ghost', disabled: busy || rename.trim() === '' }, '保存'),
             h('button', {
-              type: 'button', className: 'dshbot-ghost', disabled: busy || rename.trim() === '',
-              onClick: renameCurrent,
-            }, '重命名'),
-            h('button', {
-              type: 'button', className: 'dshbot-ghost', disabled: busy, onClick: removeCurrent,
-            }, '删除')),
+              type: 'button',
+              className: confirmDelete ? 'dshbot-danger' : 'dshbot-ghost',
+              disabled: busy,
+              onClick: () => { if (confirmDelete) void removeCurrent(); else setConfirmDelete(true) },
+            }, confirmDelete ? '确认删除' : '删除')),
           note && h('div', { className: 'dshbot-error', role: 'alert' }, note),
-          h('small', { className: 'dshbot-muted' }, activities.length === 0
-            ? '还没有活动。发第一条消息时会自动创建；之后 Dot 会在换话题时自动新建或切换活动。'
-            : '活动由 Dot 在对话中按话题自动创建和切换，用来隔离上下文；这里可以重命名或删除。在聊天里点消息的「回复」可把消息归入指定活动。')),
+          activities.length === 0 && h('small', { className: 'dshbot-muted' },
+            '点右上角「+ 新建」或直接发消息即可创建活动，不同活动之间上下文相互隔离。')),
         h('div', { className: 'dshbot-filters', role: 'group', 'aria-label': '筛选活动' },
-          Object.entries({ all: '全部', scheduled: '定时任务', pending: '未完成' }).map(([key, label]) =>
-            h('button', { key, 'aria-pressed': filter === key, onClick: () => setFilter(key) }, label))),
-        failed && h('p', { role: 'alert' }, '无法刷新，稍后自动重试'),
-        !rows.length && !failed && h('p', { className: 'dshbot-empty' }, data ? '暂无匹配的活动' : '正在加载…'),
+          [
+            ['all', '全部', allRows.length],
+            ['running', '进行中', countRunning],
+            ['scheduled', '定时', countScheduled],
+            ['done', '已完成', countDone],
+          ].map(([key, label, count]) =>
+            h('button', { key, 'aria-pressed': filter === key, onClick: () => setFilter(key) },
+              label, count > 0 && h('span', { className: 'dshbot-filter-count' }, count)))),
+        failed && h('p', { className: 'dshbot-error', role: 'alert' }, '无法刷新，稍后自动重试'),
+        !rows.length && !failed && h('p', { className: 'dshbot-empty dshbot-act-empty' }, data ? '当前筛选下暂无记录' : '正在加载…'),
         rows.map(item => {
           const stamp = date(item.at)
           const heading = day !== stamp
           day = stamp
-          const title = (isScheduled(item) ? item.title.replace(/^（定时任务）\s*/, '') : item.title) || '会话'
+          const scheduled = isScheduled(item)
+          const title = (scheduled ? item.title.replace(/^（定时任务）\s*/, '') : item.title) || '会话'
           const status = statuses[item.status] ?? '未完成'
-          const time = new Date(item.at).toLocaleTimeString('zh-CN', { timeZone: data.timeZone, hour: '2-digit', minute: '2-digit', hour12: false })
+          const time = new Date(item.at).toLocaleTimeString('zh-CN', { timeZone: data?.timeZone, hour: '2-digit', minute: '2-digit', hour12: false })
           const preview = (item.reply || item.tool || '').replace(/\[([^\]]+)\]\([^)]*(?:\)|$)/g, '$1')
             .replace(/(\*\*|\x60|^#{1,6} )/gm, '').replace(/\s+/g, ' ').trim()
           return h(React.Fragment, { key: item.id },
             heading && h('h3', null, stamp === date(Date.now()) ? '今天' : stamp),
-            h('details', { 'data-status': item.status },
+            h('details', { className: 'dshbot-task-card', 'data-status': item.status },
               h('summary', null,
-                h('span', { className: 'dshbot-meta' }, h('time', null, time), status,
-                  isScheduled(item) && ' · 定时任务', h(Icon, { name: 'down' })),
-                h('b', null, title), preview && h('small', null, preview)),
+                h('span', { className: 'dshbot-task-tile', 'data-status': scheduled ? 'scheduled' : item.status, 'aria-hidden': 'true' },
+                  statusGlyph(item.status, scheduled)),
+                h('div', { className: 'dshbot-task-body' },
+                  h('div', { className: 'dshbot-task-top' },
+                    h('b', null, title),
+                    h('time', null, time)),
+                  h('span', { className: 'dshbot-task-sub' },
+                    status, scheduled && ' · 定时任务', item.steps ? ` · ${item.steps} 次调用` : '',
+                    preview ? ` · ${preview}` : '')),
+                h(Icon, { name: 'down' })),
               h('div', { className: 'dshbot-detail' },
                 item.reply && h(MarkdownText, { text: item.reply, labels }),
                 item.error && h('div', { className: 'dshbot-error', role: 'alert' }, item.error),
@@ -2643,7 +2811,8 @@ window.__ModuleLoader__.load({
               action('mail', '独立邮箱', toggle('mail'), panel === 'mail'),
               action('settings', 'Dot 设置', () => setPrefs(true))))),
         h(DotChat, {
-          dot, activities, activityId, attempt, onInvalid, onOpenBrowser: openBrowser, fontSize, onFontSize: setFontSize,
+          dot, activities, activityId, attempt, onInvalid, onOpenBrowser: openBrowser,
+          onOpenPanel: name => setPanel(name), fontSize, onFontSize: setFontSize,
           onSwitchActivity: chooseActivity, onFollowActivity: followActivity, onActivitiesChanged: applyActivities,
         })),
         prefs && h(DotSettings, {
@@ -3116,10 +3285,45 @@ window.__ModuleLoader__.load({
 .dshbot-attachment button{position:absolute;top:3px;right:3px;width:18px;height:18px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:#00000099;color:#fff;font:inherit;font-size:12px;line-height:1;cursor:pointer;backdrop-filter:blur(4px)}
 .dshbot-attachment button:hover:not(:disabled){background:#000000cc}
 .dshbot-attachment button:disabled{opacity:.4;cursor:default}
-.dshbot-attach{flex:none;width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:50%;background:color-mix(in oklab,currentColor 7%,transparent);color:inherit;cursor:pointer;opacity:.9;transition:background-color 140ms,color 140ms,opacity 140ms,transform 120ms}
-.dshbot-attach:hover:not(:disabled){background:color-mix(in oklab,#4d6bfe 16%,transparent);color:light-dark(#3552d8,#9db3ff);opacity:1;transform:translateY(-1px)}
-.dshbot-attach:active:not(:disabled){transform:translateY(0)}
+.dshbot-plus-wrap{position:relative;flex:none;display:flex;align-items:center}
+.dshbot-plus-menu{position:absolute;left:0;bottom:calc(100% + 10px);z-index:25;display:grid;gap:2px;width:248px;padding:6px;border-radius:16px;border:1px solid var(--dot-line);background:var(--dot-surface);box-shadow:0 16px 40px light-dark(rgba(0,0,0,.14),rgba(0,0,0,.55))}
+.dshbot-plus-menu button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:11px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.dshbot-plus-menu button:hover:not(:disabled){background:var(--dot-elevated)}
+.dshbot-plus-menu button:disabled{opacity:.38;cursor:default}
+.dshbot-menu-ico{flex:none;width:30px;height:30px;display:grid;place-items:center;border-radius:9px;background:var(--dot-elevated);color:var(--dot-ink)}
+.dshbot-menu-label{display:grid;gap:1px;min-width:0}
+.dshbot-menu-label strong{font-size:13px;font-weight:550;line-height:1.25}
+.dshbot-menu-label small{font-size:11px;color:var(--dot-muted);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dshbot-menu-sep{height:1px;margin:4px 8px;background:var(--dot-line)}
+.dshbot-attach{flex:none;width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:50%;background:var(--dot-elevated);color:inherit;cursor:pointer;opacity:.92;transition:background-color 140ms,transform 160ms ease,opacity 140ms}
+.dshbot-attach:hover:not(:disabled){background:var(--dot-soft);opacity:1}
+.dshbot-attach.is-open svg{transform:rotate(45deg)}
+.dshbot-attach svg{transition:transform 160ms ease}
 .dshbot-attach:disabled{opacity:.3;cursor:default}
+.dshbot-act-head-title{display:flex;align-items:center;gap:8px}
+.dshbot-act-head-actions{display:flex;align-items:center;gap:6px}
+.dshbot-act-new-btn{padding:4px 10px;font-size:12px}
+.dshbot-activity-bar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dshbot-act-edit-toggle{flex:none;padding:4px 10px;font-size:12px}
+.dshbot-danger{font:inherit;font-size:12px;font-weight:600;padding:5px 11px;border-radius:9999px;border:0;background:#e5484d;color:#fff;cursor:pointer}
+.dshbot-filter-count{margin-left:4px;font-size:11px;opacity:.62;font-variant-numeric:tabular-nums}
+.dshbot-act-empty{padding:12px 10px;text-align:center}
+.dshbot-task-card{border-radius:14px;margin-block:4px;border:1px solid transparent;transition:background-color 120ms,border-color 120ms}
+.dshbot-task-card:hover,.dshbot-task-card[open]{background:var(--soft);border-color:var(--dot-line)}
+.dshbot-task-card summary{display:flex;align-items:center;gap:10px;padding:10px;cursor:pointer;list-style:none}
+.dshbot-task-card summary>svg{flex:none;width:15px;opacity:.5;transition:transform 150ms ease}
+.dshbot-task-card[open] summary>svg{transform:rotate(180deg)}
+.dshbot-task-tile{flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:10px;font-size:14px;font-weight:700;background:color-mix(in oklab,currentColor 8%,transparent);color:var(--muted)}
+.dshbot-task-tile[data-status=completed]{background:color-mix(in oklab,#2fa26b 16%,transparent);color:light-dark(#1c7a4f,#7ce0af)}
+.dshbot-task-tile[data-status=running]{background:color-mix(in oklab,#4d6bfe 16%,transparent);color:light-dark(#2c46c9,#9cb4ff)}
+.dshbot-task-tile[data-status=blocked],.dshbot-task-tile[data-status=scheduled]{background:color-mix(in oklab,#e6a342 18%,transparent);color:light-dark(#8a5a10,#f2c97d)}
+.dshbot-task-tile[data-status=error],.dshbot-task-tile[data-status=interrupted]{background:color-mix(in oklab,#e5484d 16%,transparent);color:#e5534b}
+.dshbot-task-body{flex:1;min-width:0;display:grid;gap:2px}
+.dshbot-task-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.dshbot-task-top b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dshbot-task-top time{flex:none;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.dshbot-task-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dshbot-activity-edit .dshbot-primary{padding:6px 13px;font-size:12px}
 .dshbot-attach-busy{font-size:15px;line-height:1;opacity:.7}
 .dshbot-image-note{font-size:12px;line-height:1.5;opacity:.6;padding:0 2px}
 .dshbot-input{flex:1;min-width:0;field-sizing:content;min-height:22px;max-height:160px;resize:none;border:0;outline:none;background:transparent;color:inherit;font:inherit;font-size:var(--dsh-content-font-size,14px);line-height:1.5}
