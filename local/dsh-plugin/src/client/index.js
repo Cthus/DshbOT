@@ -367,7 +367,7 @@ window.__ModuleLoader__.load({
         failure && h('div', { className: 'dshbot-error', role: 'alert' }, failure))
     }
 
-    function DotSettings({ dot, activities = [], onSave, onReconnect, onClose }) {
+    function DotSettings({ dot, activities = [], mode = 'settings', onSave, onReconnect, onClose }) {
       const savedMailbox = dot.mailbox || {}
       const settingsActivities = activities
       const scheduleActivityOptions = [
@@ -496,133 +496,137 @@ window.__ModuleLoader__.load({
         try { await onSave(draft) }
         catch (error) { setFailure(error.message); setBusy(false) }
       }
-      return h(Overlay, { label: 'Dot 设置', onClose }, dismiss =>
+      const isProfile = mode === 'profile'
+      return h(Overlay, { label: isProfile ? 'Dot 资料' : 'Dot 设置', onClose }, dismiss =>
         h('div', { className: 'dshbot-dialog dshbot-config' },
           h('div', { className: 'dshbot-config-body' },
-            h('strong', null, 'Dot 设置'),
-            h(Face, { value: draft.emoji }),
-            h('div', { className: 'dshbot-field dshbot-name' },
-              h('input', {
-                'aria-label': '名字',
-                value: draft.name,
-                autoFocus: true,
-                maxLength: 40,
-                placeholder: '比如「调研助手」',
-                onChange: event => set({ name: event.target.value }),
-              })),
-            h('div', { className: 'dshbot-faces' }, faces.map(icon => h('button', {
-              key: icon, 'aria-label': '头像 ' + icon, 'aria-pressed': draft.emoji === icon,
-              onClick: () => set({ emoji: icon }),
-            }, h(Face, { value: icon })))),
-            h('details', { className: 'dshbot-section' },
-              h('summary', null, '行为偏好'),
-              toggle('上线问候', draft.greet, greet => set({ greet })),
-              toggle('空闲闲聊', draft.chat, chat => set({ chat })),
-              toggle('云浏览器', draft.browser === true, browser => set({ browser }))),
-            h('details', { className: 'dshbot-section' },
-              h('summary', null, '定时任务', h('span', { className: 'dshbot-muted' },
-                draft.schedules.length ? ` · ${draft.schedules.length} 项` : ' · 暂无')),
-              h('div', { className: 'dshbot-schedules' },
+            h('strong', null, isProfile ? 'Dot 资料与状态' : 'Dot 设置'),
+            isProfile && h(React.Fragment, null,
+              h(Face, { value: draft.emoji }),
+              h('div', { className: 'dshbot-field dshbot-name' },
+                h('input', {
+                  'aria-label': '名字',
+                  value: draft.name,
+                  autoFocus: true,
+                  maxLength: 40,
+                  placeholder: '比如「调研助手」',
+                  onChange: event => set({ name: event.target.value }),
+                })),
+              h('div', { className: 'dshbot-faces' }, faces.map(icon => h('button', {
+                key: icon, 'aria-label': '头像 ' + icon, 'aria-pressed': draft.emoji === icon,
+                onClick: () => set({ emoji: icon }),
+              }, h(Face, { value: icon })))),
+              h('div', { className: 'dshbot-section' },
                 h('div', { className: 'dshbot-section-head' },
-                  h('span', { className: 'dshbot-muted' }, '按云端时区自动执行'),
-                  h('button', { className: 'dshbot-ghost', type: 'button', onClick: addSchedule }, '+ 添加')),
-                draft.schedules.length === 0 && h('div', { className: 'dshbot-muted' }, '还没有定时任务。直接对 Dot 说「每天早上 9 点帮我……」即可创建。'),
-                draft.schedules.map((task, index) => {
-                  const days = selectedWeekdays(task)
-                  const dayLabel = days.length === 7 ? '每天' : days.map(v => WEEKDAYS.find(([d]) => d === v)?.[1] ?? '').join('、')
-                  return h('details', { className: 'dshbot-schedule-fold', key: task.id || index },
-                    h('summary', null,
-                      h('strong', null, task.title || '未命名任务'),
-                      h('span', { className: 'dshbot-muted' }, `${task.time || '09:00'} · ${dayLabel || '未设星期'} · ${task.enabled ? '已启用' : '已停用'}`)),
-                    h('div', { className: 'dshbot-schedule' },
-                      h('div', { className: 'dshbot-schedule-head' },
-                        h('input', {
-                          'aria-label': '任务名称', placeholder: '任务名称', maxLength: 120,
-                          value: task.title || '', onChange: event => setSchedule(index, { title: event.target.value }),
-                        }),
-                        h('button', {
-                          className: 'dshbot-ghost', type: 'button', 'aria-label': '删除任务',
-                          onClick: () => removeSchedule(index),
-                        }, '删除')),
-                      h('div', { className: 'dshbot-schedule-when' },
-                        h('input', {
-                          type: 'time', 'aria-label': '执行时间', value: task.time || '09:00',
-                          onChange: event => setSchedule(index, { time: event.target.value }),
-                        }),
-                        h('div', { className: 'dshbot-weekdays', role: 'group', 'aria-label': '执行星期' },
-                          WEEKDAYS.map(([value, label]) => {
-                            const on = days.includes(value)
-                            return h('button', {
-                              key: value, type: 'button', className: 'dshbot-day' + (on ? ' dshbot-day-on' : ''),
-                              'aria-label': '星期' + label, 'aria-pressed': on,
-                              onClick: () => toggleDay(index, value),
-                            }, label)
-                          }))),
-                      toggle('启用', task.enabled === true, enabled => setSchedule(index, { enabled })),
-                      h('label', { className: 'dshbot-schedule-activity' },
-                        h('span', { className: 'dshbot-muted' }, '归属活动'),
-                        h('select', {
-                          'aria-label': '归属活动',
-                          value: task.activityId || '',
-                          onChange: event => setSchedule(index, { activityId: event.target.value }),
-                        }, scheduleActivityOptions.map(([value, label]) =>
-                          h('option', { key: value || 'auto', value }, label)))),
-                      h('textarea', {
-                        rows: 3, maxLength: 4000, 'aria-label': '任务内容', placeholder: '到点要 Dot 做什么',
-                        value: task.prompt || '', onChange: event => setSchedule(index, { prompt: event.target.value }),
-                      })))
-                }))),
-            h('details', { className: 'dshbot-section' },
-              h('summary', null, '长期记忆'),
-              h(MemoryPanel, { dotId: draft.id })),
-            h('details', { className: 'dshbot-section' },
-              h('summary', null, '独立邮箱', h('span', { className: 'dshbot-muted' }, ' · ' + (draft.mailbox.enabled ? mailAddress : '未启用'))),
-              toggle('启用独立邮箱', draft.mailbox.enabled === true, enabled => mail({ enabled })),
-              draft.mailbox.enabled && h(React.Fragment, null,
-                h('label', { className: 'dshbot-field' }, '邮箱类型',
-                  h('select', {
-                    value: draft.mailbox.mode || 'imap',
-                    onChange: event => mail({ mode: event.target.value }),
-                  },
-                  h('option', { value: 'imap' }, '接入现有邮箱（IMAP/SMTP）'),
-                  h('option', { value: 'domain' }, '自有域名邮箱（catch-all 收信）'),
-                  h('option', { value: 'local' }, '本地虚拟邮箱（不联网）'))),
-                draft.mailbox.mode === 'imap'
-                  ? h('label', { className: 'dshbot-field' }, '邮箱地址',
-                      h('input', { type: 'email', placeholder: 'dot@example.com', value: draft.mailbox.address ?? '',
-                        onChange: event => mail({ address: event.target.value }) }))
-                  : h('div', { className: 'dshbot-mail-grid' },
-                      h('input', { placeholder: '地址前缀', 'aria-label': '地址前缀', value: draft.mailbox.localpart ?? '',
-                        onChange: event => mail({ localpart: event.target.value }) }),
-                      draft.mailbox.mode === 'domain' && h('input', { placeholder: 'example.com', 'aria-label': '邮箱域名',
-                        value: draft.mailbox.domain ?? '', onChange: event => mail({ domain: event.target.value }) })),
-                h('label', { className: 'dshbot-field' }, '发件人名字',
-                  h('input', { placeholder: 'Dot', value: draft.mailbox.name ?? '',
-                    onChange: event => mail({ name: event.target.value }) })),
-                draft.mailbox.mode !== 'local' && h(React.Fragment, null,
+                  h('span', null, '服务器状态'),
+                  h('button', { type: 'button', className: 'dshbot-ghost', onClick: refresh }, '刷新')),
+                h(StatusLines, { state, failure: statusFailure }),
+                h('button', { type: 'button', className: 'dshbot-ghost', onClick: onReconnect }, '重新连接会话'))),
+            !isProfile && h(React.Fragment, null,
+              h('details', { className: 'dshbot-section' },
+                h('summary', null, '定时任务', h('span', { className: 'dshbot-muted' },
+                  draft.schedules.length ? ` · ${draft.schedules.length} 项` : ' · 暂无')),
+                h('div', { className: 'dshbot-schedules' },
+                  h('div', { className: 'dshbot-section-head' },
+                    h('span', { className: 'dshbot-muted' }, '按云端时区自动执行'),
+                    h('button', { className: 'dshbot-ghost', type: 'button', onClick: addSchedule }, '+ 添加')),
+                  draft.schedules.length === 0 && h('div', { className: 'dshbot-muted' }, '还没有定时任务。直接对 Dot 说「每天早上 9 点帮我……」即可创建。'),
+                  draft.schedules.map((task, index) => {
+                    const days = selectedWeekdays(task)
+                    const dayLabel = days.length === 7 ? '每天' : days.map(v => WEEKDAYS.find(([d]) => d === v)?.[1] ?? '').join('、')
+                    return h('details', { className: 'dshbot-schedule-fold', key: task.id || index },
+                      h('summary', null,
+                        h('strong', null, task.title || '未命名任务'),
+                        h('span', { className: 'dshbot-muted' }, `${task.time || '09:00'} · ${dayLabel || '未设星期'} · ${task.enabled ? '已启用' : '已停用'}`)),
+                      h('div', { className: 'dshbot-schedule' },
+                        h('div', { className: 'dshbot-schedule-head' },
+                          h('input', {
+                            'aria-label': '任务名称', placeholder: '任务名称', maxLength: 120,
+                            value: task.title || '', onChange: event => setSchedule(index, { title: event.target.value }),
+                          }),
+                          h('button', {
+                            className: 'dshbot-ghost', type: 'button', 'aria-label': '删除任务',
+                            onClick: () => removeSchedule(index),
+                          }, '删除')),
+                        h('div', { className: 'dshbot-schedule-when' },
+                          h('input', {
+                            type: 'time', 'aria-label': '执行时间', value: task.time || '09:00',
+                            onChange: event => setSchedule(index, { time: event.target.value }),
+                          }),
+                          h('div', { className: 'dshbot-weekdays', role: 'group', 'aria-label': '执行星期' },
+                            WEEKDAYS.map(([value, label]) => {
+                              const on = days.includes(value)
+                              return h('button', {
+                                key: value, type: 'button', className: 'dshbot-day' + (on ? ' dshbot-day-on' : ''),
+                                'aria-label': '星期' + label, 'aria-pressed': on,
+                                onClick: () => toggleDay(index, value),
+                              }, label)
+                            }))),
+                        toggle('启用', task.enabled === true, enabled => setSchedule(index, { enabled })),
+                        h('label', { className: 'dshbot-schedule-activity' },
+                          h('span', { className: 'dshbot-muted' }, '归属活动'),
+                          h('select', {
+                            'aria-label': '归属活动',
+                            value: task.activityId || '',
+                            onChange: event => setSchedule(index, { activityId: event.target.value }),
+                          }, scheduleActivityOptions.map(([value, label]) =>
+                            h('option', { key: value || 'auto', value }, label)))),
+                        h('textarea', {
+                          rows: 3, maxLength: 4000, 'aria-label': '任务内容', placeholder: '到点要 Dot 做什么',
+                          value: task.prompt || '', onChange: event => setSchedule(index, { prompt: event.target.value }),
+                        })))
+                  }))),
+              h('details', { className: 'dshbot-section' },
+                h('summary', null, '长期记忆'),
+                h(MemoryPanel, { dotId: draft.id })),
+              h('details', { className: 'dshbot-section' },
+                h('summary', null, '独立邮箱', h('span', { className: 'dshbot-muted' }, ' · ' + (draft.mailbox.enabled ? mailAddress : '未启用'))),
+                toggle('启用独立邮箱', draft.mailbox.enabled === true, enabled => mail({ enabled })),
+                draft.mailbox.enabled && h(React.Fragment, null,
+                  h('label', { className: 'dshbot-field' }, '邮箱类型',
+                    h('select', {
+                      value: draft.mailbox.mode || 'imap',
+                      onChange: event => mail({ mode: event.target.value }),
+                    },
+                    h('option', { value: 'imap' }, '接入现有邮箱（IMAP/SMTP）'),
+                    h('option', { value: 'domain' }, '自有域名邮箱（catch-all 收信）'),
+                    h('option', { value: 'local' }, '本地虚拟邮箱（不联网）'))),
+                  draft.mailbox.mode === 'imap'
+                    ? h('label', { className: 'dshbot-field' }, '邮箱地址',
+                        h('input', { type: 'email', placeholder: 'dot@example.com', value: draft.mailbox.address ?? '',
+                          onChange: event => mail({ address: event.target.value }) }))
+                    : h('div', { className: 'dshbot-mail-grid' },
+                        h('input', { placeholder: '地址前缀', 'aria-label': '地址前缀', value: draft.mailbox.localpart ?? '',
+                          onChange: event => mail({ localpart: event.target.value }) }),
+                        draft.mailbox.mode === 'domain' && h('input', { placeholder: 'example.com', 'aria-label': '邮箱域名',
+                          value: draft.mailbox.domain ?? '', onChange: event => mail({ domain: event.target.value }) })),
+                  h('label', { className: 'dshbot-field' }, '发件人名字',
+                    h('input', { placeholder: 'Dot', value: draft.mailbox.name ?? '',
+                      onChange: event => mail({ name: event.target.value }) })),
+                  draft.mailbox.mode !== 'local' && h(React.Fragment, null,
+                    h('div', { className: 'dshbot-mail-actions' },
+                      Object.entries(MAIL_PRESETS).map(([key, preset]) => h('button', {
+                        key, type: 'button', className: 'dshbot-ghost', onClick: () => applyMailPreset(key),
+                      }, preset.label))),
+                    mailServer('imap', 'IMAP 收信'),
+                    mailServer('smtp', 'SMTP 发信'),
+                    h('small', { className: 'dshbot-muted' }, '授权码保存在本机 state.json，保存后密码不会再显示。')),
+                  toggle('允许 Dot 直接回信', draft.mailbox.autoReply !== false, autoReply => mail({ autoReply })),
                   h('div', { className: 'dshbot-mail-actions' },
-                    Object.entries(MAIL_PRESETS).map(([key, preset]) => h('button', {
-                      key, type: 'button', className: 'dshbot-ghost', onClick: () => applyMailPreset(key),
-                    }, preset.label))),
-                  mailServer('imap', 'IMAP 收信'),
-                  mailServer('smtp', 'SMTP 发信'),
-                  h('small', { className: 'dshbot-muted' }, '授权码保存在本机 state.json，保存后密码不会再显示。')),
-                toggle('允许 Dot 直接回信', draft.mailbox.autoReply !== false, autoReply => mail({ autoReply })),
-                h('div', { className: 'dshbot-mail-actions' },
-                  h('button', { className: 'dshbot-ghost', disabled: mailBusy, onClick: () => runMail(
-                    () => api('/mailbox/test', { dotId: draft.id, mailbox: draft.mailbox }),
-                    result => setMailNote((result.imap?.ok ? 'IMAP 正常' : 'IMAP 失败：' + (result.imap?.error || ''))
-                      + ' · ' + (result.smtp?.ok ? 'SMTP 正常' : 'SMTP 失败：' + (result.smtp?.error || '')))) }, '测试连接'),
-                  h('button', { className: 'dshbot-ghost', disabled: mailBusy, onClick: () => runMail(
-                    () => api('/mailbox/check', { dotId: draft.id }),
-                    result => setMailNote(result.delivered ? `收到 ${result.delivered} 封新邮件` : '没有新邮件')) }, '立即收信')),
-                mailNote && h('div', { className: 'dshbot-mail-note' }, mailNote))),
-            h('details', { className: 'dshbot-section' },
-              h('summary', null, '运行状态'),
-              h('div', { className: 'dshbot-section-head' }, h('span', null, '连接信息'),
-                h('button', { className: 'dshbot-ghost', onClick: refresh }, '刷新')),
-              h(StatusLines, { state, failure: statusFailure }),
-              h('button', { className: 'dshbot-ghost', onClick: onReconnect }, '重新连接会话')),
+                    h('button', { className: 'dshbot-ghost', disabled: mailBusy, onClick: () => runMail(
+                      () => api('/mailbox/test', { dotId: draft.id, mailbox: draft.mailbox }),
+                      result => setMailNote((result.imap?.ok ? 'IMAP 正常' : 'IMAP 失败：' + (result.imap?.error || ''))
+                        + ' · ' + (result.smtp?.ok ? 'SMTP 正常' : 'SMTP 失败：' + (result.smtp?.error || '')))) }, '测试连接'),
+                    h('button', { className: 'dshbot-ghost', disabled: mailBusy, onClick: () => runMail(
+                      () => api('/mailbox/check', { dotId: draft.id }),
+                      result => setMailNote(result.delivered ? `收到 ${result.delivered} 封新邮件` : '没有新邮件')) }, '立即收信')),
+                  mailNote && h('div', { className: 'dshbot-mail-note' }, mailNote))),
+              h('details', { className: 'dshbot-section' },
+                h('summary', null, '运行状态'),
+                h('div', { className: 'dshbot-section-head' }, h('span', null, '连接信息'),
+                  h('button', { className: 'dshbot-ghost', onClick: refresh }, '刷新')),
+                h(StatusLines, { state, failure: statusFailure }),
+                h('button', { className: 'dshbot-ghost', onClick: onReconnect }, '重新连接会话'))),
           ),
           h('div', { className: 'dshbot-dialog-actions' }, h('span', { className: 'dshbot-grow' }),
             failure && h('div', { className: 'dshbot-error', role: 'alert' }, failure),
@@ -2674,7 +2678,7 @@ window.__ModuleLoader__.load({
 
     function DotSession({ dot, onSave, onInvalid, onReload }) {
       const [panel, setPanel] = React.useState('')
-      const [prefs, setPrefs] = React.useState(false)
+      const [prefs, setPrefs] = React.useState('')
       const [activities, setActivities] = React.useState(() => Array.isArray(dot.activities) ? dot.activities : [])
       const [activityId, setActivityId] = React.useState(() => {
         const list = Array.isArray(dot.activities) ? dot.activities : []
@@ -2814,7 +2818,7 @@ window.__ModuleLoader__.load({
       }
       return h(React.Fragment, null, h('section', { className: 'dshbot-chat' + (browserDedicated ? ' dshbot-chat-browser' : '') },
         h('header', { className: 'dshbot-chat-head' },
-          h('button', { className: 'dshbot-profile', title: 'Dot 设置', 'aria-haspopup': 'dialog', onClick: () => setPrefs(true) },
+          h('button', { className: 'dshbot-profile', title: 'Dot 资料与服务器状态', 'aria-haspopup': 'dialog', onClick: () => setPrefs('profile') },
             h(Face, { value: dot.emoji }), h('strong', null, dot.name)),
           activities.length > 0 && h('div', { className: 'dshbot-activity-pick' },
             h('select', {
@@ -2831,17 +2835,17 @@ window.__ModuleLoader__.load({
                 'aria-expanded': browserPanel, onClick: toggle('browser'),
               }, h(Icon, { name: 'browser' })),
               action('mail', '独立邮箱', toggle('mail'), panel === 'mail'),
-              action('settings', 'Dot 设置', () => setPrefs(true))))),
+              action('settings', 'Dot 设置', () => setPrefs('settings'))))),
         h(DotChat, {
           dot, activities, activityId, attempt, onInvalid, onOpenBrowser: openBrowser,
           onOpenPanel: name => setPanel(name), fontSize, onFontSize: setFontSize,
           onSwitchActivity: chooseActivity, onFollowActivity: followActivity, onActivitiesChanged: applyActivities,
         })),
         prefs && h(DotSettings, {
-          dot, activities,
-          onSave: async payload => { await onSave(payload); setPrefs(false) },
-          onReconnect: () => { retry(); setPrefs(false) },
-          onClose: () => setPrefs(false),
+          dot, activities, mode: prefs,
+          onSave: async payload => { await onSave(payload); setPrefs('') },
+          onReconnect: () => { retry(); setPrefs('') },
+          onClose: () => setPrefs(''),
         }),
         panel && h('aside', {
           className: 'dshbot-side' + (browserDedicated ? ' dshbot-browser-side' : ''),
