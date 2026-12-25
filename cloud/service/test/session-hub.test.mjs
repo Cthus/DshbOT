@@ -142,6 +142,15 @@ test('Dot creates a channel, delivers to a local Session and gets its reply', as
   )
 })
 
+test('a mismatched live agent never receives another member’s queued delivery', async t => {
+  const { hub, agents } = await setup(t)
+  const channel = await hub.createChannel({ name: '协作', members: ['s-2'] })
+  agents.set('s-2', agents.get('s-1'))
+  const message = await hub.sendMessage({ channelId: channel.id, text: '只给成员 2' })
+  assert.equal(message.deliveries[0].status, 'queued')
+  assert.deepEqual(agents.get('s-1').messages, [])
+})
+
 test('offline members keep messages queued and receive them when they appear', async (t) => {
   const { hub, agents, sessions, directory, delivered } = await setup(t, { live: [] })
   const channel = await hub.createChannel({ name: '待办', members: ['s-2'] })

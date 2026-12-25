@@ -54,6 +54,8 @@ function recentEntry(raw) {
     subject: oneLine(raw.subject, 200),
     text: clip(raw.text, 2000),
     messageId: oneLine(raw.messageId, 320),
+    inReplyTo: oneLine(raw.inReplyTo, 320),
+    references: oneLine(raw.references, 1000),
     at: Number.isFinite(raw.at) ? raw.at : Date.now(),
   }
 }
@@ -122,6 +124,11 @@ export function publicMailbox(mailbox) {
 export function configuredForNetwork(mailbox) {
   if (!mailbox?.enabled || mailbox.mode === 'local' || mailbox.address === '') return false
   return mailbox.imap.host !== '' && mailbox.imap.user !== '' && mailbox.imap.password !== ''
+}
+
+export function configuredForSmtp(mailbox) {
+  if (!mailbox?.enabled || mailbox.mode === 'local' || mailbox.address === '') return false
+  return mailbox.smtp.host !== '' && mailbox.smtp.user !== '' && mailbox.smtp.password !== ''
 }
 
 /** A transport for tests and for servers that expect a plain connection first. */
@@ -250,12 +257,7 @@ function expectSmtp(reply, wanted, stage) {
   if (reply.code !== wanted) throw new Error(`${stage}失败：${reply.lines.join(' ').slice(0, 300)}`)
 }
 
-/** Send one UTF-8 plain-text mail through SMTP, using LOGIN or PLAIN. */
-export async function sendMail(mailbox, { to, subject, text, inReplyTo = '', references = '' }) {
-  if (!configuredForNetwork(mailbox)) throw new Error('邮箱尚未配置完整')
-  if (!validAddress(to)) throw new Error('收件人邮箱格式不正确')
-  const from = mailbox.address
-  if (!validAddress(from)) throw new Error('发件邮箱地址不正确')
+async function openSmtp(mailbox) {
   const wire = await openWire(mailbox.smtp.host, mailbox.smtp.port, mailbox.smtp.secure)
   try {
     expectSmtp(await smtpReply(wire), 220, 'SMTP 连接')
@@ -278,13 +280,32 @@ export async function sendMail(mailbox, { to, subject, text, inReplyTo = '', ref
         expectSmtp(await smtpCommand(wire, `AUTH PLAIN ${token}`), 235, 'SMTP 登录')
       }
     }
+    return wire
+  } catch (error) {
+    wire.close()
+    throw error
+  }
+}
+
+/** Send one UTF-8 plain-text mail through SMTP, using LOGIN or PLAIN. */
+export async function sendMail(mailbox, { to, subject, text, inReplyTo = '', references = '' }) {
+  if (!configuredForSmtp(mailbox)) throw new Error('SMTP 邮箱尚未配置完整')
+  if (!validAddress(to)) throw new Error('收件人邮箱格式不正确')
+  const from = mailbox.address
+  if (!validAddress(from)) throw new Error('发件邮箱地址不正确')
+  const wire = await openSmtp(mailbox)
+  try {
     expectSmtp(await smtpCommand(wire, `MAIL FROM:<${from}>`), 250, 'SMTP 发件人')
-    expectSmtp(await smtpCommand(wire, `RCPT TO:<${to}>`), 250, 'SMTP 收件人')
+    const rcpt = await smtpCommand(wire, `RCPT TO:<${to}>`)
+    if (rcpt.code !== 250 && rcpt.code !== 251) expectSmtp(rcpt, 250, 'SMTP 收件人')
     expectSmtp(await smtpCommand(wire, 'DATA'), 354, 'SMTP DATA')
-    wire.write(composeMessage(mailbox, { to, subject, text, inReplyTo, references }) + '\r\n.\r\n')
+    const raw = composeMessage(mailbox, { to, subject, text, inReplyTo, references })
+    const messageId = /^Message-ID:\s*<([^>]+)>/im.exec(raw)?.[1] ?? ''
+    const stuffed = raw.replace(/^\./gm, '..')
+    wire.write(stuffed + '\r\n.\r\n')
     expectSmtp(await smtpReply(wire), 250, 'SMTP 发送')
     await smtpCommand(wire, 'QUIT').catch(() => {})
-    return { ok: true, from, to }
+    return { ok: true, from, to, messageId }
   } finally {
     wire.close()
   }
@@ -295,27 +316,8 @@ export async function testSmtp(mailbox) {
   if (mailbox.smtp.host === '' || mailbox.smtp.user === '' || mailbox.smtp.password === '') {
     throw new Error('请先填写 SMTP 服务器、账号和授权码')
   }
-  const wire = await openWire(mailbox.smtp.host, mailbox.smtp.port, mailbox.smtp.secure)
+  const wire = await openSmtp(mailbox)
   try {
-    expectSmtp(await smtpReply(wire), 220, 'SMTP 连接')
-    let ehlo = await smtpCommand(wire, `EHLO ${mailbox.smtp.host}`)
-    expectSmtp(ehlo, 250, 'SMTP EHLO')
-    if (!mailbox.smtp.secure && ehlo.lines.some(line => /STARTTLS/i.test(line))) {
-      expectSmtp(await smtpCommand(wire, 'STARTTLS'), 220, 'SMTP STARTTLS')
-      await wire.upgrade(mailbox.smtp.host)
-      ehlo = await smtpCommand(wire, `EHLO ${mailbox.smtp.host}`)
-      expectSmtp(ehlo, 250, 'SMTP EHLO')
-    }
-    if (mailbox.smtp.user !== '') {
-      if (/AUTH[^\n]*\bLOGIN\b/i.test(ehlo.lines.join('\n'))) {
-        expectSmtp(await smtpCommand(wire, 'AUTH LOGIN'), 334, 'SMTP 登录')
-        expectSmtp(await smtpCommand(wire, Buffer.from(mailbox.smtp.user, 'utf8').toString('base64')), 334, 'SMTP 用户名')
-        expectSmtp(await smtpCommand(wire, Buffer.from(mailbox.smtp.password, 'utf8').toString('base64')), 235, 'SMTP 密码')
-      } else {
-        const token = Buffer.from(`\0${mailbox.smtp.user}\0${mailbox.smtp.password}`, 'utf8').toString('base64')
-        expectSmtp(await smtpCommand(wire, `AUTH PLAIN ${token}`), 235, 'SMTP 登录')
-      }
-    }
     await smtpCommand(wire, 'QUIT').catch(() => {})
     return { ok: true }
   } finally {
@@ -363,7 +365,7 @@ async function imapCommand(wire, tag, command) {
       parts.push({ line })
     }
     if (line.startsWith(tag + ' ')) {
-      const ok = /^A\d+ OK\b/i.test(line)
+      const ok = new RegExp(`^${tag}\\s+OK\\b`, 'i').test(line)
       if (!ok) {
         const error = parts.map(part => part.line).filter(Boolean).join(' ').slice(-400)
         throw new Error('IMAP 命令失败：' + (error || line))
@@ -486,7 +488,8 @@ function headerMap(head) {
 }
 
 function decodeEncodedWords(value) {
-  return String(value ?? '').replace(/=\?([^?]+)\?([bBqQ])\?([^?]*)\?=/g, (whole, charset, encoding, data) => {
+  const joined = String(value ?? '').replace(/(\?=)\s+(=\?)/g, '$1$2')
+  return joined.replace(/=\?([^?]+)\?([bBqQ])\?([^?]*)\?=/g, (whole, charset, encoding, data) => {
     try {
       const buffer = encoding.toLowerCase() === 'b'
         ? Buffer.from(data, 'base64')
@@ -547,20 +550,49 @@ function parseAddressList(value) {
   return rows
 }
 
+function headerSeparator(buffer) {
+  const crlf = buffer.indexOf('\r\n\r\n')
+  if (crlf >= 0) return { index: crlf, length: 4 }
+  const lf = buffer.indexOf('\n\n')
+  if (lf >= 0) return { index: lf, length: 2 }
+  return null
+}
+
+function decodeAttachmentName(disposition, contentType) {
+  const rfc2231 = /filename\*\s*=\s*([^;\r\n]+)/i.exec(disposition)?.[1]
+    ?? /name\*\s*=\s*([^;\r\n]+)/i.exec(contentType)?.[1]
+  if (rfc2231) {
+    const parts = rfc2231.trim().replace(/^"|"$/g, '').split("''")
+    if (parts.length >= 2) {
+      const encoded = parts.slice(1).join("''")
+      try { return decodeURIComponent(encoded) } catch { return encoded }
+    }
+  }
+  const plain = /filename="?([^";\r\n]+)"?/i.exec(disposition)?.[1]
+    ?? /name="?([^";\r\n]+)"?/i.exec(contentType)?.[1]
+  return plain ? decodeEncodedWords(plain) : ''
+}
+
 function splitMultipart(body, boundary) {
   const text = body.toString('latin1')
   const marker = '--' + boundary
   const parts = []
   let index = text.indexOf(marker)
   while (index >= 0) {
-    let start = text.indexOf('\r\n', index + marker.length)
-    if (start < 0) break
-    start += 2
-    if (text.startsWith('--', start)) break
-    const next = text.indexOf('\r\n' + marker, start)
+    const afterMarker = index + marker.length
+    if (text.startsWith('--', afterMarker)) break
+    const lineEnd = text.indexOf('\n', afterMarker)
+    if (lineEnd < 0) break
+    const start = lineEnd + 1
+    let next = text.indexOf('\r\n' + marker, start)
+    let advance = 2
+    if (next < 0) {
+      next = text.indexOf('\n' + marker, start)
+      advance = 1
+    }
     if (next < 0) break
     parts.push(body.subarray(start, next))
-    index = next + 2
+    index = next + advance
   }
   return parts
 }
@@ -569,27 +601,25 @@ function readBody(headers, body) {
   const type = String(headers['content-type'] ?? 'text/plain').toLowerCase()
   const encoding = headers['content-transfer-encoding']
   if (type.startsWith('multipart/')) {
-    const boundary = /boundary="?([^";]+)"?/i.exec(headers['content-type'] ?? '')?.[1]
+    const boundary = /boundary="?([^";\r\n]+)"?/i.exec(headers['content-type'] ?? '')?.[1]
     if (!boundary) return { plain: '', html: '', attachments: [] }
     let plain = ''
     let html = ''
     const attachments = []
     for (const part of splitMultipart(body, boundary)) {
-      const separator = part.indexOf('\r\n\r\n')
-      if (separator < 0) continue
-      const partHeaders = headerMap(part.subarray(0, separator).toString('latin1'))
-      const nested = readBody(partHeaders, part.subarray(separator + 4))
+      const sep = headerSeparator(part)
+      if (!sep) continue
+      const partHeaders = headerMap(part.subarray(0, sep.index).toString('latin1'))
+      const nested = readBody(partHeaders, part.subarray(sep.index + sep.length))
       attachments.push(...nested.attachments)
-      const disposition = String(partHeaders['content-disposition'] ?? '')
-      const filename = /filename="?([^";]+)"?/i.exec(disposition)?.[1]
-        ?? /name="?([^";]+)"?/i.exec(partHeaders['content-type'] ?? '')?.[1]
-      if (filename) attachments.push(decodeEncodedWords(filename))
+      const filename = decodeAttachmentName(String(partHeaders['content-disposition'] ?? ''), String(partHeaders['content-type'] ?? ''))
+      if (filename) attachments.push(filename)
       if (!plain && nested.plain) plain = nested.plain
       if (!html && nested.html) html = nested.html
     }
     return { plain, html, attachments }
   }
-  const charset = /charset="?([^";]+)"?/i.exec(headers['content-type'] ?? '')?.[1] ?? 'utf-8'
+  const charset = /charset="?([^";\r\n]+)"?/i.exec(headers['content-type'] ?? '')?.[1] ?? 'utf-8'
   const decoded = decodePart(body, encoding)
   const text = decodeCharset(decoded, charset)
   if (type.startsWith('text/html')) return { plain: '', html: text, attachments: [] }
@@ -600,9 +630,9 @@ function readBody(headers, body) {
 /** Parse one raw RFC 5322 message fetched from IMAP. */
 export function parseMessage(raw, uid = 0) {
   const buffer = Buffer.isBuffer(raw) ? raw : Buffer.from(raw, 'latin1')
-  const separator = buffer.indexOf('\r\n\r\n')
-  const head = separator < 0 ? buffer : buffer.subarray(0, separator)
-  const body = separator < 0 ? Buffer.alloc(0) : buffer.subarray(separator + 4)
+  const sep = headerSeparator(buffer)
+  const head = sep ? buffer.subarray(0, sep.index) : buffer
+  const body = sep ? buffer.subarray(sep.index + sep.length) : Buffer.alloc(0)
   const headers = headerMap(head.toString('latin1'))
   const decoded = readBody(headers, body)
   const text = (decoded.plain || stripHtml(decoded.html) || '').trim()
@@ -613,6 +643,7 @@ export function parseMessage(raw, uid = 0) {
     references: decodeEncodedWords(headers['references'] ?? ''),
     subject: decodeEncodedWords(headers.subject ?? '(无主题)').trim(),
     from: parseAddressList(headers.from),
+    replyTo: parseAddressList(headers['reply-to'] ?? ''),
     to: parseAddressList(headers.to),
     cc: parseAddressList(headers.cc),
     deliveredTo: parseAddressList(headers['delivered-to'] ?? ''),
@@ -631,15 +662,33 @@ export function addressedTo(message, address) {
 }
 
 export function replyAddress(message) {
-  return message.from[0]?.address ?? ''
+  return message.replyTo?.[0]?.address || message.from[0]?.address || ''
+}
+
+export function buildReferences(inReplyTo = '', priorReferences = '') {
+  const ids = []
+  const seen = new Set()
+  const push = raw => {
+    const clean = String(raw ?? '').replace(/[<>]/g, '').trim()
+    if (!clean || seen.has(clean)) return
+    seen.add(clean)
+    ids.push(`<${clean}>`)
+  }
+  for (const token of String(priorReferences ?? '').split(/\s+/)) push(token)
+  push(inReplyTo)
+  return ids.join(' ').slice(0, 1000)
 }
 
 /** The text injected into the conversation when a mail arrives. */
 export function formatInbound(message) {
   const from = message.from.map(row => row.name ? `${row.name} <${row.address}>` : row.address).join(', ') || '未知发件人'
+  const reply = message.replyTo?.length && message.replyTo[0].address !== message.from[0]?.address
+    ? message.replyTo.map(row => row.name ? `${row.name} <${row.address}>` : row.address).join(', ')
+    : ''
   const to = message.to.map(row => row.address).join(', ')
   const lines = [
     `发件人：${from}`,
+    reply ? `回复地址：${reply}` : '',
     `收件人：${to}`,
     `主题：${message.subject || '(无主题)'}`,
     message.date ? `时间：${message.date}` : '',

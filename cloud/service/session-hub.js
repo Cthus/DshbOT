@@ -299,8 +299,10 @@ export function createSessionHub({ ctx, directory, isDotSession, deliverToDot })
   }
 
   const liveAgent = (sessionId) => {
+    // Re-check persisted deliveries, including those queued before a restart.
+    if (isDotSession(sessionId)) return undefined
     const agent = ctx?.agents?.get?.(sessionId)
-    return agent
+    return agent?.session?.id === sessionId ? agent : undefined
   }
 
   async function listSessions() {

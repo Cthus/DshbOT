@@ -5,6 +5,11 @@
   "type": "module",
   "description": "Dot service orchestration, state, mailbox and scheduling.",
   "scripts": {
-    "test": "node --test test/mail.test.mjs test/session-hub.test.mjs"
+    "start": "node main.js",
+    "perf:browser": "node scripts/browser-stream-perf.mjs",
+    "test": "node --test test/mail.test.mjs test/schedules.test.mjs test/session-hub.test.mjs test/standalone.test.mjs test/cloud-only.test.mjs test/cloud-lifecycle.test.mjs test/presence.test.mjs test/routes.test.mjs test/activities.test.mjs test/verify-cloud.test.mjs test/migrate-data.test.mjs test/remote-browser.integration.test.mjs test/browser-stream.test.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.3"
   }
 }
