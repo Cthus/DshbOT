@@ -1,10 +1,31 @@
 {
-  "name": "dshbot-v4",
+  "name": "dshbot",
   "version": "4.0.0",
   "private": true,
   "type": "module",
+  "description": "DshbOT v4 for DeepSeek Harness: SQLite + SSE + modular TypeScript architecture.",
+  "exports": {
+    ".": "./host/index.ts",
+    "./client": "./dist/client.js",
+    "./icon": "./assets/icon.svg"
+  },
   "main": "./host/index.ts",
   "types": "./host/index.ts",
+  "files": [
+    "host",
+    "dist",
+    "assets",
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
   "dependencies": {
     "@dshbot/protocol": "file:../protocol"
   },
