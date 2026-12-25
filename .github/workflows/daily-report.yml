@@ -1,0 +1,55 @@
+name: daily-report
+
+on:
+  schedule:
+    # GitHub Actions 的 cron 使用 UTC；01:00 UTC = 北京时间/香港时间 09:00（UTC+8）。
+    # 高峰期定时可能延迟几分钟；仓库连续 60 天无活动时 GitHub 会自动停用 cron，push 一次即可恢复。
+    - cron: '0 1 * * *'
+  workflow_dispatch: {}   # 允许在 Actions 页面手动触发，先跑一次验证
+
+permissions:
+  contents: write         # 允许把生成的 reports/*.md 提交回当前仓库；不需要个人 token
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 生成日报
+        env:
+          # 内置 GITHUB_TOKEN：提高 GitHub API 配额，并用于把报告 push 回仓库，无需手动添加。
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # —— 以下全部可选：在 仓库 Settings → Secrets and variables → Actions 填同名 secret 即启用；不填就自动跳过 ——
+          # Cthus 收藏夹：填 CTHUS_GITHUB_USER（公开收藏）或 CTHUS_TOKEN（PAT，/user/starred、私有收藏、更高配额）。
+          CTHUS_GITHUB_USER: ${{ secrets.CTHUS_GITHUB_USER }}
+          CTHUS_TOKEN: ${{ secrets.CTHUS_TOKEN }}
+          # 推送渠道（任选其一或多个）：Telegram；Server酱；企业微信/通用 webhook。
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
+          WECOM_WEBHOOK: ${{ secrets.WECOM_WEBHOOK }}
+          GENERIC_WEBHOOK_URL: ${{ secrets.GENERIC_WEBHOOK_URL }}
+          REPORT_DIR: reports
+        run: python scripts/daily_report.py
+
+      - name: 提交日报到 reports/
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports/
+          if git diff --cached --quiet; then
+            echo "reports/ 无变化，跳过提交。"
+          else
+            git commit -m "docs(report): daily report $(date -u +%Y-%m-%d)"
+            git push
+            echo "已提交并推送日报到 reports/。"
+          fi
