@@ -122,7 +122,9 @@ test('Dot creates a channel, delivers to a local Session and gets its reply', as
   const turn = { type: 'turn/end', data: { reason: { kind: 'completed' } } }
   agent.reply('接口字段已确认。')
   hub.onSessionEvent(sessions.get('s-1'), turn)
-  await new Promise((resolve) => setTimeout(resolve, 20))
+  for (let i = 0; i < 200 && delivered.length < 1; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
   assert.equal(delivered.length, 1)
   assert.match(delivered[0], /接口字段已确认/)
   assert.match(delivered[0], new RegExp(`#${channel.id}`))

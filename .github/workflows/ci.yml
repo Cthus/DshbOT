@@ -23,8 +23,9 @@ jobs:
         with:
           node-version: '22'
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
-        working-directory: cloud/agent
+        run: |
+          npm install --no-audit --no-fund --prefix cloud/agent
+          npm ci --no-audit --no-fund --prefix cloud/dshbot-server
       - name: Run unit tests
         run: npm test
         working-directory: cloud/agent
