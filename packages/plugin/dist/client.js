@@ -7,6 +7,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const module = { exports: {} }
     const exports = module.exports
+"use strict";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;

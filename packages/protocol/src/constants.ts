@@ -41,21 +41,21 @@ export const MESSAGE_ROLES = Object.freeze([
   'scheduled',
   'email',
   'system',
-])
+] as const)
 
 export const RUN_STATUS = Object.freeze({
   RUNNING: 'running',
   COMPLETED: 'completed',
   ERROR: 'error',
   INTERRUPTED: 'interrupted',
-})
+} as const)
 
 export const MEMORY_KINDS = Object.freeze([
   'preference',
   'background',
   'todo',
   'note',
-])
+] as const)
 
 export const SSE_EVENTS = Object.freeze({
   HELLO: 'hello',
@@ -69,14 +69,16 @@ export const SSE_EVENTS = Object.freeze({
   DOT_UPDATED: 'dot.updated',
   MAIL_RECEIVED: 'mail.received',
   HEARTBEAT: 'heartbeat',
-})
+} as const)
+
+export type SseEventName = (typeof SSE_EVENTS)[keyof typeof SSE_EVENTS]
 
 export const ALLOWED_IMAGE_MIMES = Object.freeze([
   'image/png',
   'image/jpeg',
   'image/webp',
   'image/gif',
-])
+] as const)
 
 export const PRESET_AVATARS = Object.freeze([
   'dot',
@@ -87,7 +89,7 @@ export const PRESET_AVATARS = Object.freeze([
   'owl',
   'bolt',
   'moon',
-])
+] as const)
 
 export const DEFAULT_DOT = Object.freeze({
   id: 'dot-primary',
@@ -96,5 +98,5 @@ export const DEFAULT_DOT = Object.freeze({
   greetEnabled: true,
   chatEnabled: true,
   browserEnabled: false,
-  fontSize: null,
+  fontSize: null as number | null,
 })

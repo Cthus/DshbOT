@@ -1,15 +1,21 @@
-/**
- * Cloud browser transport projection for DshbOT v4.
- * Supports ws-v2 remote browser server (cloud/dshbot-server) or off.
- */
+import type { BrowserTransport } from '@dshbot/protocol'
+import type { AppDatabase } from './db/database.ts'
 
-export function createBrowserService({ db, env = process.env, fetchImpl = globalThis.fetch }) {
+export function createBrowserService({
+  db,
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+}: {
+  db: AppDatabase
+  env?: NodeJS.ProcessEnv
+  fetchImpl?: typeof globalThis.fetch
+}) {
   const remoteUrl = String(env.DSHBOT_BROWSER_URL ?? '').trim().replace(/\/+$/, '')
   const streamEnabled = env.DSHBOT_BROWSER_STREAM === '1'
   const remoteKey = String(env.DSHBOT_BROWSER_KEY ?? '').trim()
   const remoteDotId = String(env.DSHBOT_BROWSER_DOT_ID ?? '').trim() || 'default'
 
-  function transport() {
+  function transport(): BrowserTransport {
     const dot = db.dot.get()
     if (!dot?.browserEnabled) return 'off'
     if (remoteUrl && streamEnabled) return 'ws-v2'
@@ -20,9 +26,9 @@ export function createBrowserService({ db, env = process.env, fetchImpl = global
   async function status() {
     const current = transport()
     if (current === 'off') {
-      return { enabled: false, transport: 'off', remoteConfigured: Boolean(remoteUrl) }
+      return { enabled: false, transport: 'off' as const, remoteConfigured: Boolean(remoteUrl) }
     }
-    let remoteHealthy = null
+    let remoteHealthy: boolean | null = null
     if (remoteUrl) {
       try {
         const res = await fetchImpl(`${remoteUrl}/healthz`, { signal: AbortSignal.timeout(4000) })

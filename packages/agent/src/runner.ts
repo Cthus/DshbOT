@@ -1,6 +1,9 @@
 import { LIMITS, RUN_STATUS, SSE_EVENTS, safeJsonParse } from '@dshbot/protocol'
-import { buildSystemPrompt, messageToLlmFormat } from './context.js'
-import { createToolRegistry } from './tools.js'
+import type { Message, Run, RunPlanStep, RunToolStep, SseEventName } from '@dshbot/protocol'
+import { buildSystemPrompt, messageToLlmFormat } from './context.ts'
+import type { LlmChatMessage, LlmClient } from './llm.ts'
+import { createToolRegistry } from './tools.ts'
+import type { AgentDb, AgentServices } from './tools.ts'
 
 export async function runAgentTurn({
   db,
@@ -11,11 +14,20 @@ export async function runAgentTurn({
   signal,
   maxSteps = LIMITS.DEFAULT_MAX_STEPS,
   services = {},
-}) {
+}: {
+  db: AgentDb
+  llm: LlmClient
+  emit: (event: SseEventName, data: unknown) => void
+  triggerMessage: Message
+  topicId?: string | null
+  signal?: AbortSignal
+  maxSteps?: number
+  services?: AgentServices
+}): Promise<Run | null> {
   const registry = createToolRegistry({ db, emit, services })
-  let currentTopicId = topicId
-  let plan = []
-  const steps = []
+  let currentTopicId: string | null = topicId
+  let plan: RunPlanStep[] = []
+  const steps: RunToolStep[] = []
 
   const run = db.runs.create({
     topicId: currentTopicId,
@@ -24,20 +36,21 @@ export async function runAgentTurn({
   })
   emit(SSE_EVENTS.RUN_STARTED, { run })
 
-  const updatePlan = (nextPlan) => {
+  const updatePlan = (nextPlan: RunPlanStep[]): void => {
     plan = nextPlan
     const updated = db.runs.update(run.id, { plan })
     emit(SSE_EVENTS.RUN_UPDATED, { run: updated })
   }
 
-  const setTopicId = (nextTopicId) => {
+  const setTopicId = (nextTopicId: string | null): void => {
     currentTopicId = nextTopicId
     db.runs.update(run.id, { topicId: nextTopicId })
   }
 
   const dot = db.dot.get()
+  if (!dot) throw new Error('Dot profile missing')
   const topics = db.topics.list()
-  const activeTopic = currentTopicId ? topics.find((t) => t.id === currentTopicId) : null
+  const activeTopic = currentTopicId ? (topics.find((t) => t.id === currentTopicId) ?? null) : null
   const systemPrompt = buildSystemPrompt({
     dot,
     memories: db.memories.list(),
@@ -46,7 +59,7 @@ export async function runAgentTurn({
   })
 
   const history = db.messages.recentForContext({ topicId: currentTopicId, limit: 24 })
-  const llmMessages = [
+  const llmMessages: LlmChatMessage[] = [
     { role: 'system', content: systemPrompt },
     ...history.map(messageToLlmFormat),
   ]
@@ -87,8 +100,8 @@ export async function runAgentTurn({
 
       for (const tc of result.toolCalls) {
         const toolName = tc.function.name
-        const parsedArgs = safeJsonParse(tc.function.arguments, {})
-        const stepEntry = { name: toolName, status: 'running' }
+        const parsedArgs = safeJsonParse<Record<string, unknown>>(tc.function.arguments, {})
+        const stepEntry: RunToolStep = { name: toolName, status: 'running' }
         steps.push(stepEntry)
         emit(SSE_EVENTS.RUN_UPDATED, { run: db.runs.update(run.id, { steps }) })
 
@@ -98,7 +111,8 @@ export async function runAgentTurn({
             setTopicId,
             updatePlan,
           })
-          stepEntry.status = out?.ok === false ? 'error' : 'done'
+          const failed = out && typeof out === 'object' && (out as { ok?: boolean }).ok === false
+          stepEntry.status = failed ? 'error' : 'done'
           llmMessages.push({
             role: 'tool',
             tool_call_id: tc.id || `call_${steps.length}`,
@@ -109,7 +123,7 @@ export async function runAgentTurn({
           llmMessages.push({
             role: 'tool',
             tool_call_id: tc.id || `call_${steps.length}`,
-            content: JSON.stringify({ ok: false, error: String(err?.message ?? err) }),
+            content: JSON.stringify({ ok: false, error: String((err as Error)?.message ?? err) }),
           })
         }
         emit(SSE_EVENTS.RUN_UPDATED, { run: db.runs.update(run.id, { steps }) })
@@ -135,12 +149,13 @@ export async function runAgentTurn({
     emit(SSE_EVENTS.RUN_UPDATED, { run: completed })
     return completed
   } catch (err) {
-    const aborted = signal?.aborted || err?.name === 'AbortError'
+    const e = err as Error
+    const aborted = Boolean(signal?.aborted || e?.name === 'AbortError')
     const failed = db.runs.update(run.id, {
       status: aborted ? RUN_STATUS.INTERRUPTED : RUN_STATUS.ERROR,
       plan,
       steps,
-      error: aborted ? '' : String(err?.message ?? err),
+      error: aborted ? '' : String(e?.message ?? err),
       endedAt: Date.now(),
     })
     emit(SSE_EVENTS.RUN_UPDATED, { run: failed })

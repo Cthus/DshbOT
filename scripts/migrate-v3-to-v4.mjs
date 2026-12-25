@@ -7,8 +7,8 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { openDatabase } from '../packages/server/src/db/database.js'
-import { normalizeExcerpt } from '../packages/protocol/src/validators.js'
+import { openDatabase } from '../packages/server/src/db/database.ts'
+import { normalizeExcerpt } from '../packages/protocol/src/validators.ts'
 
 const parseArgs = (argv) => {
   const out = { check: false }

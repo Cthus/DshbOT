@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { SSE_EVENTS, badRequest } from '@dshbot/protocol'
+import type { Message, SseEventName } from '@dshbot/protocol'
 import {
   addressedTo,
   buildReferences,
@@ -14,16 +15,36 @@ import {
   testMailbox,
   validAddress,
 } from '../../../cloud/service/mail.js'
+import type { MailAddress, MailboxConfig } from '../../../cloud/service/mail.js'
+import type { AppDatabase } from './db/database.ts'
 
-export function createMailboxService({ db, emit, onInboundMessage }) {
-  const getRaw = () => normalizeMailbox(db.dot.getMailboxRaw())
-  const setRaw = (next) => db.dot.setMailboxRaw(next)
+function normalizeAddrList(value: unknown): MailAddress[] {
+  if (Array.isArray(value)) {
+    return value
+      .map((v) => typeof v === 'string' ? { address: v } : (v as MailAddress))
+      .filter((v) => Boolean(v?.address))
+  }
+  const str = String(value ?? '').trim()
+  return str ? [{ address: str }] : []
+}
 
-  function getPublic() {
+export function createMailboxService({
+  db,
+  emit,
+  onInboundMessage,
+}: {
+  db: AppDatabase
+  emit: (event: SseEventName, data: unknown) => void
+  onInboundMessage?: (msg: Message) => void
+}) {
+  const getRaw = (): MailboxConfig => normalizeMailbox(db.dot.getMailboxRaw())
+  const setRaw = (next: MailboxConfig): void => db.dot.setMailboxRaw(next)
+
+  function getPublic(): Record<string, unknown> {
     return publicMailbox(getRaw())
   }
 
-  function saveConfig(patch) {
+  function saveConfig(patch: Record<string, unknown>): Record<string, unknown> {
     const prev = getRaw()
     const next = normalizeMailbox({ ...prev, ...patch }, prev)
     setRaw(next)
@@ -34,18 +55,18 @@ export function createMailboxService({ db, emit, onInboundMessage }) {
     return db.mail.list({ limit })
   }
 
-  async function send({ to, subject, text, inReplyTo = '', references = '' }) {
+  async function send(args: Record<string, unknown>) {
     const mailbox = getRaw()
     if (!mailbox.enabled || mailbox.mode === 'off') {
       throw badRequest('独立邮箱尚未启用')
     }
-    const recipient = String(to ?? '').trim()
+    const recipient = String(args.to ?? '').trim()
     if (!validAddress(recipient)) throw badRequest('收件人邮箱格式无效')
-    const body = String(text ?? '').trim()
+    const body = String(args.text ?? '').trim()
     if (!body) throw badRequest('邮件内容不能为空')
-    const title = String(subject ?? '').trim() || '(无主题)'
-    const replyTo = String(inReplyTo ?? '').trim()
-    const threadRefs = String(references ?? '').trim() || (replyTo ? buildReferences(replyTo, '') : '')
+    const title = String(args.subject ?? '').trim() || '(无主题)'
+    const replyTo = String(args.inReplyTo ?? '').trim()
+    const threadRefs = String(args.references ?? '').trim() || (replyTo ? buildReferences(replyTo, '') : '')
 
     if (mailbox.mode === 'local') {
       const messageId = `${randomUUID()}@dshbot.local`
@@ -79,54 +100,54 @@ export function createMailboxService({ db, emit, onInboundMessage }) {
     return { ok: true, from: mailbox.address, to: recipient, messageId: result?.messageId ?? '' }
   }
 
-  function normalizeAddrList(value) {
-    if (Array.isArray(value)) return value.map((v) => typeof v === 'string' ? { address: v } : v).filter((v) => v?.address)
-    const str = String(value ?? '').trim()
-    return str ? [{ address: str }] : []
-  }
-
-  function deliverInbound({ from, to, subject, text, uid = null, messageId = '', inReplyTo = '', references = '' }) {
-    const fromList = normalizeAddrList(from)
-    const toList = normalizeAddrList(to)
+  function deliverInbound(input: {
+    from: unknown
+    to: unknown
+    subject?: string
+    text?: string
+    uid?: number | null
+    messageId?: string
+    inReplyTo?: string
+    references?: string
+  }) {
+    const fromList = normalizeAddrList(input.from)
+    const toList = normalizeAddrList(input.to)
     const fromText = fromList.map((v) => v.address).join(', ')
     const toText = toList.map((v) => v.address).join(', ')
     const id = db.mail.create({
       direction: 'in',
-      uid,
+      uid: input.uid ?? null,
       from: fromText,
       to: toText,
-      subject,
-      body: text,
-      messageId,
-      inReplyTo,
-      references,
+      subject: input.subject ?? '',
+      body: input.text ?? '',
+      messageId: input.messageId ?? '',
+      inReplyTo: input.inReplyTo ?? '',
+      references: input.references ?? '',
     })
     const formatted = formatInbound({
       from: fromList,
       to: toList,
-      subject,
-      text,
-      messageId,
+      subject: input.subject ?? '',
+      text: input.text ?? '',
+      messageId: input.messageId ?? '',
       attachments: [],
     })
-    const msg = db.messages.create({
-      role: 'email',
-      content: formatted,
-    })
+    const msg = db.messages.create({ role: 'email', content: formatted })
     emit(SSE_EVENTS.MESSAGE_CREATED, { message: msg })
-    emit(SSE_EVENTS.MAIL_RECEIVED, { mailId: id, from, subject })
+    emit(SSE_EVENTS.MAIL_RECEIVED, { mailId: id, from: fromText, subject: input.subject ?? '' })
     onInboundMessage?.(msg)
     return { mailId: id, message: msg }
   }
 
-  function simulateInbound({ from = 'alice@example.com', subject = '测试邮件', text = '你好，这是一封测试邮件。' }) {
+  function simulateInbound(args: Record<string, unknown>) {
     const mailbox = getRaw()
-    const body = String(text ?? '').trim()
+    const body = String(args.text ?? '你好，这是一封测试邮件。').trim()
     if (!body) throw badRequest('邮件正文不能为空')
     return deliverInbound({
-      from: String(from).trim(),
+      from: String(args.from ?? 'alice@example.com').trim(),
       to: mailbox.address || 'dot@dshbot.local',
-      subject: String(subject).trim() || '(无主题)',
+      subject: String(args.subject ?? '测试邮件').trim() || '(无主题)',
       text: body,
       messageId: `<sim-${randomUUID()}@dshbot.local>`,
     })
@@ -139,14 +160,14 @@ export function createMailboxService({ db, emit, onInboundMessage }) {
     }
     const fetched = await fetchImap(mailbox, { sinceUid: Number(mailbox.lastUid) || 0, limit: 20 })
     const messages = fetched?.messages ?? []
-    const uidsToMark = []
+    const uidsToMark: number[] = []
     let delivered = 0
     for (const item of messages) {
       if (isAutoGenerated(item)) continue
       if (mailbox.mode === 'domain' && !addressedTo(item, mailbox.address)) continue
       deliverInbound({
-        from: item.from ?? '',
-        to: item.to ?? mailbox.address,
+        from: item.from ?? [],
+        to: item.to ?? mailbox.address ?? [],
         subject: item.subject ?? '',
         text: item.text ?? '',
         uid: item.uid ?? null,
@@ -166,7 +187,7 @@ export function createMailboxService({ db, emit, onInboundMessage }) {
     return { delivered }
   }
 
-  async function test(override) {
+  async function test(override?: unknown) {
     const mailbox = override ? normalizeMailbox(override, getRaw()) : getRaw()
     if (!configuredForNetwork(mailbox)) {
       return { ok: false, error: '邮箱尚未配置 IMAP/SMTP' }

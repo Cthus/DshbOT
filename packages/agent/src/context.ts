@@ -1,8 +1,17 @@
-/**
- * Prompt and context assembly for DshbOT v4.
- */
+import type { DotProfile, Memory, Message, Topic } from '@dshbot/protocol'
+import type { LlmChatMessage } from './llm.ts'
 
-export function buildSystemPrompt({ dot, memories, topics, activeTopic }) {
+export function buildSystemPrompt({
+  dot,
+  memories,
+  topics,
+  activeTopic,
+}: {
+  dot: DotProfile
+  memories: Memory[]
+  topics: Topic[]
+  activeTopic: Topic | null
+}): string {
   const lines = [
     `你是 ${dot.name}，一个常驻的个人 AI 助手。回答简洁、自然、直接，不要暴露内部实现细节。`,
     '只有当用户明确要求记住、修改或删除记忆时，才调用 memory_manage；普通对话不要主动写记忆。',
@@ -24,16 +33,16 @@ export function buildSystemPrompt({ dot, memories, topics, activeTopic }) {
   return lines.join('\n')
 }
 
-function selectRelevantMemories(memories, maxCount = 30) {
+function selectRelevantMemories(memories: Memory[], maxCount = 30): Memory[] {
   const pinned = memories.filter((m) => m.pinned)
   const core = memories.filter((m) => !m.pinned && (m.kind === 'preference' || m.kind === 'todo'))
   const rest = memories.filter((m) => !m.pinned && m.kind !== 'preference' && m.kind !== 'todo')
   return [...pinned, ...core, ...rest].slice(0, maxCount)
 }
 
-export function messageToLlmFormat(msg) {
-  const role = msg.role === 'assistant' ? 'assistant' : 'user'
-  const textParts = []
+export function messageToLlmFormat(msg: Message): LlmChatMessage {
+  const role: 'assistant' | 'user' = msg.role === 'assistant' ? 'assistant' : 'user'
+  const textParts: string[] = []
   if (msg.replyExcerpt) {
     textParts.push(`> 引用回复：${msg.replyExcerpt}`)
   }
@@ -50,9 +59,9 @@ export function messageToLlmFormat(msg) {
     return {
       role: 'user',
       content: [
-        ...(text ? [{ type: 'text', text }] : []),
+        ...(text ? [{ type: 'text' as const, text }] : []),
         ...attachments.map((img) => ({
-          type: 'image_url',
+          type: 'image_url' as const,
           image_url: { url: `data:${img.mime};base64,${img.data}` },
         })),
       ],

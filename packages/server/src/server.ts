@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   API_PREFIX,
   API_VERSION,
@@ -16,13 +17,15 @@ import {
   validateScheduleInput,
   validateTopicInput,
 } from '@dshbot/protocol'
+import type { Message, Run } from '@dshbot/protocol'
 import { runAgentTurn } from '@dshbot/agent'
-import { openDatabase } from './db/database.js'
-import { createEventHub } from './events.js'
-import { checkBearer, matchPath, readJson, sendJson } from './http.js'
-import { createScheduler } from './scheduler.js'
-import { createMailboxService } from './mailbox.js'
-import { createBrowserService } from './browser.js'
+import type { LlmClient } from '@dshbot/agent'
+import { openDatabase } from './db/database.ts'
+import { createEventHub } from './events.ts'
+import { checkBearer, matchPath, readJson, sendJson } from './http.ts'
+import { createScheduler } from './scheduler.ts'
+import { createMailboxService } from './mailbox.ts'
+import { createBrowserService } from './browser.ts'
 
 export function createV4Server({
   dbPath,
@@ -31,6 +34,13 @@ export function createV4Server({
   timeZone = 'Asia/Hong_Kong',
   maxSteps = 12,
   tickMs = 30000,
+}: {
+  dbPath: string
+  apiToken: string
+  llm: LlmClient
+  timeZone?: string
+  maxSteps?: number
+  tickMs?: number
 }) {
   const db = openDatabase(dbPath)
   db.runs.interruptRunning()
@@ -38,8 +48,8 @@ export function createV4Server({
   const events = createEventHub()
   const startedAt = Date.now()
   let lastCheckAt = startedAt
-  let activeAbort = null
-  let activeRunPromise = null
+  let activeAbort: AbortController | null = null
+  let activeRunPromise: Promise<Run | null> | null = null
 
   const browser = createBrowserService({ db })
   const mailbox = createMailboxService({
@@ -53,6 +63,7 @@ export function createV4Server({
   })
 
   function statePayload() {
+    const dot = db.dot.get()
     return {
       version: API_VERSION,
       ready: true,
@@ -61,14 +72,14 @@ export function createV4Server({
       timeZone,
       running: Boolean(activeAbort),
       latestSeq: db.messages.latestSeq(),
-      dot: { ...db.dot.get(), browserTransport: browser.transport() },
+      dot: dot ? { ...dot, browserTransport: browser.transport() } : null,
       topics: db.topics.list(),
       schedulesCount: db.schedules.list().length,
       memoriesCount: db.memories.list().length,
     }
   }
 
-  function startTurn({ triggerMessage, topicId }) {
+  function startTurn({ triggerMessage, topicId }: { triggerMessage: Message; topicId: string | null }) {
     if (activeAbort) {
       throw new ProtocolError(ERROR_CODES.CONFLICT, 'Dot 正在回复中，请稍候或先停止当前任务', 409)
     }
@@ -117,7 +128,7 @@ export function createV4Server({
     },
   })
 
-  async function handleRequest(req, res) {
+  async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     const path = url.pathname
     const method = req.method ?? 'GET'
@@ -125,11 +136,9 @@ export function createV4Server({
     if (path === HEALTH_PATH && method === 'GET') {
       return sendJson(res, 200, { plugin: PRODUCT_NAME, version: API_VERSION, ready: true })
     }
-
     if (!path.startsWith(API_PREFIX)) {
       return sendJson(res, 404, notFound('接口不存在').toJSON())
     }
-
     if (!checkBearer(req, apiToken)) {
       return sendJson(res, 401, unauthorized('Bearer 令牌无效').toJSON())
     }
@@ -139,18 +148,15 @@ export function createV4Server({
     if (sub === '/events' && method === 'GET') {
       return events.subscribe(req, res, { latestSeq: db.messages.latestSeq(), running: Boolean(activeAbort) })
     }
-
     if (sub === '/state' && method === 'GET') {
       return sendJson(res, 200, statePayload())
     }
-
     if (sub === '/dot' && (method === 'PATCH' || method === 'POST')) {
       const patch = validateDotPatch(await readJson(req))
       const dot = db.dot.update(patch)
       events.emit(SSE_EVENTS.DOT_UPDATED, { dot })
       return sendJson(res, 200, { dot })
     }
-
     if (sub === '/messages' && method === 'GET') {
       const rawTopic = url.searchParams.get('topicId')
       const topicId = rawTopic && rawTopic !== 'all' ? rawTopic : null
@@ -165,7 +171,6 @@ export function createV4Server({
       })
       return sendJson(res, 200, { ...page, latestSeq: db.messages.latestSeq(), running: Boolean(activeAbort) })
     }
-
     if (sub === '/messages' && method === 'POST') {
       if (activeAbort) {
         throw new ProtocolError(ERROR_CODES.CONFLICT, 'Dot 正在回复中，请先等待完成或点击停止', 409)
@@ -175,7 +180,7 @@ export function createV4Server({
       if (topicId && !db.topics.get(topicId)) {
         throw notFound('没有这个话题')
       }
-      let replyToId = null
+      let replyToId: string | null = null
       let replyExcerpt = ''
       if (input.replyToId) {
         const ref = db.messages.getById(input.replyToId)
@@ -196,7 +201,6 @@ export function createV4Server({
       startTurn({ triggerMessage: msg, topicId })
       return sendJson(res, 202, { message: msg, topicId })
     }
-
     if (sub === '/stop' && method === 'POST') {
       if (!activeAbort) {
         throw new ProtocolError(ERROR_CODES.CONFLICT, '当前没有正在运行的任务', 409)
@@ -205,13 +209,12 @@ export function createV4Server({
       return sendJson(res, 200, { ok: true })
     }
 
-    // Topics
     if (sub === '/topics' && method === 'GET') {
       return sendJson(res, 200, { topics: db.topics.list() })
     }
     if (sub === '/topics' && method === 'POST') {
       const input = validateTopicInput(await readJson(req))
-      const topic = db.topics.create(input)
+      const topic = db.topics.create({ title: input.title ?? '新话题', color: input.color })
       events.emit(SSE_EVENTS.TOPIC_UPDATED, { topics: db.topics.list() })
       return sendJson(res, 201, { topic })
     }
@@ -232,7 +235,6 @@ export function createV4Server({
       }
     }
 
-    // Runs
     if (sub === '/runs' && method === 'GET') {
       const rawTopic = url.searchParams.get('topicId')
       const topicId = rawTopic && rawTopic !== 'all' ? rawTopic : null
@@ -247,7 +249,6 @@ export function createV4Server({
       return sendJson(res, 200, { run })
     }
 
-    // Memories
     if (sub === '/memories' && method === 'GET') {
       return sendJson(res, 200, { memories: db.memories.list() })
     }
@@ -262,7 +263,7 @@ export function createV4Server({
       if (method === 'PATCH') {
         const body = await readJson(req)
         const updated = db.memories.update(memMatch.id, {
-          ...(body.kind !== undefined ? { kind: body.kind } : {}),
+          ...(body.kind !== undefined ? { kind: String(body.kind) as 'note' } : {}),
           ...(body.tag !== undefined ? { tag: String(body.tag).trim().slice(0, 30) } : {}),
           ...(body.content !== undefined ? { content: String(body.content).trim().slice(0, 200) } : {}),
           ...(body.pinned !== undefined ? { pinned: Boolean(body.pinned) } : {}),
@@ -279,7 +280,6 @@ export function createV4Server({
       }
     }
 
-    // Schedules
     if (sub === '/schedules' && method === 'GET') {
       return sendJson(res, 200, { schedules: db.schedules.list() })
     }
@@ -309,7 +309,6 @@ export function createV4Server({
       }
     }
 
-    // Mailbox
     if (sub === '/mailbox' && method === 'GET') {
       return sendJson(res, 200, { mailbox: mailbox.getPublic(), messages: mailbox.list() })
     }
@@ -335,7 +334,6 @@ export function createV4Server({
       return sendJson(res, 200, result)
     }
 
-    // Cloud Browser
     if (sub === '/browser/status' && method === 'GET') {
       return sendJson(res, 200, await browser.status())
     }
@@ -347,11 +345,11 @@ export function createV4Server({
   }
 
   const server = createServer((req, res) => {
-    handleRequest(req, res).catch((err) => {
+    handleRequest(req, res).catch((err: unknown) => {
       if (err instanceof ProtocolError) {
         return sendJson(res, err.status, err.toJSON())
       }
-      return sendJson(res, 500, { error: String(err?.message ?? err), code: ERROR_CODES.INTERNAL })
+      return sendJson(res, 500, { error: String((err as Error)?.message ?? err), code: ERROR_CODES.INTERNAL })
     })
   })
 
@@ -359,7 +357,7 @@ export function createV4Server({
     db,
     server,
     async listen({ host = '127.0.0.1', port = 13080 } = {}) {
-      await new Promise((resolve) => server.listen(port, host, resolve))
+      await new Promise<void>((resolve) => server.listen(port, host, resolve))
       scheduler.start()
       const addr = server.address()
       return { host, port: typeof addr === 'object' && addr ? addr.port : port }
@@ -371,7 +369,7 @@ export function createV4Server({
         await activeRunPromise?.catch(() => {})
       }
       events.close()
-      await new Promise((resolve) => server.close(resolve))
+      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())))
       db.close()
     },
   }

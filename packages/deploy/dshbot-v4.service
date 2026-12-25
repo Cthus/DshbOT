@@ -14,7 +14,7 @@ Environment=DSHBOT_BIND=127.0.0.1
 Environment=DSHBOT_PORT=13081
 Environment=DSHBOT_DATA_DIR=/var/lib/dshbot-v4
 EnvironmentFile=-/etc/dshbot/dshbot-v4.env
-ExecStart=/usr/bin/node /opt/dshbot-v4/packages/server/src/main.js
+ExecStart=/usr/bin/node /opt/dshbot-v4/packages/server/src/main.ts
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=25

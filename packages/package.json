@@ -10,10 +10,13 @@
     "plugin"
   ],
   "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "build:plugin": "node ../scripts/build-plugin.mjs",
     "test": "node --test protocol/test/*.test.mjs server/test/*.test.mjs plugin/test/*.test.mjs"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
   }
 }

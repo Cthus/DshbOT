@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { isAbsolute, join } from 'node:path'
 import { createLlmClient } from '@dshbot/agent'
-import { createV4Server } from './server.js'
+import { createV4Server } from './server.ts'
 
 const token = String(process.env.DSHBOT_API_TOKEN ?? '').trim()
 const dataDir = String(process.env.DSHBOT_DATA_DIR ?? '').trim()

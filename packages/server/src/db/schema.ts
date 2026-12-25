@@ -1,3 +1,4 @@
+import type { DatabaseSync } from 'node:sqlite'
 import { API_VERSION, DEFAULT_DOT } from '@dshbot/protocol'
 
 export const SCHEMA_VERSION = 1
@@ -106,7 +107,7 @@ CREATE TABLE IF NOT EXISTS mail_messages (
 CREATE INDEX IF NOT EXISTS idx_mail_created ON mail_messages(created_at DESC);
 `
 
-export function initSchema(db, now = Date.now()) {
+export function initSchema(db: DatabaseSync, now = Date.now()): void {
   db.exec(SCHEMA_SQL)
   const setMeta = db.prepare(
     'INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',

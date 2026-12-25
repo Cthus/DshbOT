@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { createCloudBridge } from '../host/bridge.js'
+import { createCloudBridge } from '../host/bridge.ts'
 
 function mockReqRes(method, path) {
   const listeners = new Map()

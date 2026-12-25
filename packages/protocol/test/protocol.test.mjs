@@ -7,7 +7,7 @@ import {
   validateMemoryInput,
   validateDotPatch,
   ProtocolError,
-} from '../src/index.js'
+} from '../src/index.ts'
 
 test('normalizeExcerpt flattens code blocks, markdown links, and whitespace', () => {
   const input = '你好\n\n```js\nconsole.log(1)\n```\n\n查看 [文档](https://example.com) **重点**'

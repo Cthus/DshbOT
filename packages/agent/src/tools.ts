@@ -5,9 +5,71 @@ import {
   validateScheduleInput,
   validateTopicInput,
 } from '@dshbot/protocol'
+import type {
+  DotProfile,
+  Memory,
+  MemoryInput,
+  Message,
+  Run,
+  RunPlanStep,
+  Schedule,
+  ScheduleInput,
+  SseEventName,
+  Topic,
+} from '@dshbot/protocol'
+import type { ToolDefinition } from './llm.ts'
 
-export function createToolRegistry({ db, emit, services = {} }) {
-  const definitions = [
+export interface AgentDb {
+  dot: { get(): DotProfile | null }
+  topics: {
+    list(): Topic[]
+    get(id: string): Topic | null
+    create(input: { title: string; color?: string }): Topic
+  }
+  memories: {
+    list(): Memory[]
+    create(input: MemoryInput): Memory
+    delete(id: string): boolean
+  }
+  schedules: {
+    list(): Schedule[]
+    create(input: ScheduleInput): Schedule
+    update(id: string, patch: Partial<Schedule>): Schedule | null
+    delete(id: string): boolean
+  }
+  messages: {
+    create(input: { topicId?: string | null; runId?: string | null; role: Message['role']; content: string }): Message
+    recentForContext(input: { topicId?: string | null; limit?: number }): Message[]
+  }
+  runs: {
+    create(input: { topicId?: string | null; triggerMessageId?: string | null; status?: Run['status'] }): Run
+    update(id: string, patch: Partial<Run>): Run | null
+  }
+}
+
+export interface ToolContext {
+  topicId: string | null
+  setTopicId(next: string | null): void
+  updatePlan(plan: RunPlanStep[]): void
+}
+
+export interface AgentServices {
+  sendEmail?: (args: Record<string, unknown>) => Promise<unknown>
+}
+
+export function createToolRegistry({
+  db,
+  emit,
+  services = {},
+}: {
+  db: AgentDb
+  emit: (event: SseEventName, data: unknown) => void
+  services?: AgentServices
+}): {
+  definitions: ToolDefinition[]
+  execute(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<unknown>
+} {
+  const definitions: ToolDefinition[] = [
     {
       type: 'function',
       function: {
@@ -88,7 +150,7 @@ export function createToolRegistry({ db, emit, services = {} }) {
       },
     },
     ...(typeof services.sendEmail === 'function' ? [{
-      type: 'function',
+      type: 'function' as const,
       function: {
         name: 'send_email',
         description: '使用 Dot 的独立邮箱发送邮件。',
@@ -106,14 +168,16 @@ export function createToolRegistry({ db, emit, services = {} }) {
     }] : []),
   ]
 
-  async function execute(name, args, ctx) {
+  async function execute(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<unknown> {
     if (name === 'todo_write') {
-      const plan = Array.isArray(args?.todos)
-        ? args.todos.slice(0, 20).map((t) => ({
-          content: String(t?.content ?? '').slice(0, 200),
-          status: ['pending', 'in_progress', 'completed'].includes(t?.status) ? t.status : 'pending',
-        }))
-        : []
+      const todos = Array.isArray(args?.todos) ? args.todos : []
+      const plan: RunPlanStep[] = todos.slice(0, 20).map((t) => {
+        const rec = (t ?? {}) as Record<string, unknown>
+        const rawStatus = String(rec.status ?? 'pending')
+        const status: RunPlanStep['status'] =
+          rawStatus === 'in_progress' || rawStatus === 'completed' ? rawStatus : 'pending'
+        return { content: String(rec.content ?? '').slice(0, 200), status }
+      })
       ctx.updatePlan(plan)
       return { ok: true, count: plan.length }
     }
@@ -136,7 +200,7 @@ export function createToolRegistry({ db, emit, services = {} }) {
       }
       if (args.action === 'delete') {
         if (!args.id) return { ok: false, error: '缺少记忆 id' }
-        const deleted = db.memories.delete(args.id)
+        const deleted = db.memories.delete(String(args.id))
         emit(SSE_EVENTS.MEMORY_UPDATED, { memories: db.memories.list() })
         return { ok: deleted }
       }
@@ -148,13 +212,13 @@ export function createToolRegistry({ db, emit, services = {} }) {
       }
       if (args.action === 'create') {
         const input = validateTopicInput(args)
-        const topic = db.topics.create(input)
+        const topic = db.topics.create({ title: input.title ?? '新话题', color: input.color })
         ctx.setTopicId(topic.id)
         emit(SSE_EVENTS.TOPIC_UPDATED, { topics: db.topics.list() })
         return { ok: true, topic }
       }
       if (args.action === 'switch') {
-        const topic = args.id ? db.topics.get(args.id) : null
+        const topic = args.id ? db.topics.get(String(args.id)) : null
         if (!topic) return { ok: false, error: '没有这个话题' }
         ctx.setTopicId(topic.id)
         return { ok: true, topic }
@@ -166,23 +230,20 @@ export function createToolRegistry({ db, emit, services = {} }) {
         return { ok: true, schedules: db.schedules.list() }
       }
       if (args.action === 'create') {
-        const input = validateScheduleInput({
-          ...args,
-          topicId: ctx.topicId ?? null,
-        })
+        const input = validateScheduleInput({ ...args, topicId: ctx.topicId ?? null })
         const schedule = db.schedules.create(input)
         emit(SSE_EVENTS.SCHEDULE_UPDATED, { schedules: db.schedules.list() })
         return { ok: true, schedule }
       }
       if (args.action === 'toggle') {
         if (!args.id) return { ok: false, error: '缺少定时任务 id' }
-        const updated = db.schedules.update(args.id, { enabled: Boolean(args.enabled) })
+        const updated = db.schedules.update(String(args.id), { enabled: Boolean(args.enabled) })
         emit(SSE_EVENTS.SCHEDULE_UPDATED, { schedules: db.schedules.list() })
         return { ok: Boolean(updated), schedule: updated }
       }
       if (args.action === 'delete') {
         if (!args.id) return { ok: false, error: '缺少定时任务 id' }
-        const deleted = db.schedules.delete(args.id)
+        const deleted = db.schedules.delete(String(args.id))
         emit(SSE_EVENTS.SCHEDULE_UPDATED, { schedules: db.schedules.list() })
         return { ok: deleted }
       }

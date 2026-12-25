@@ -3,7 +3,8 @@
   "version": "4.0.0",
   "private": true,
   "type": "module",
-  "main": "./host/index.js",
+  "main": "./host/index.ts",
+  "types": "./host/index.ts",
   "dependencies": {
     "@dshbot/protocol": "file:../protocol"
   },

@@ -17,10 +17,16 @@ export const ERROR_CODES = Object.freeze({
   TIMEOUT: 'cloud_timeout',
   REDIRECT_REFUSED: 'cloud_redirect_refused',
   INTERNAL: 'internal_error',
-})
+} as const)
+
+export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES]
 
 export class ProtocolError extends Error {
-  constructor(code, message, status = 400, details = undefined) {
+  code: ErrorCode
+  status: number
+  details?: unknown
+
+  constructor(code: ErrorCode, message: string, status = 400, details?: unknown) {
     super(message)
     this.name = 'ProtocolError'
     this.code = code
@@ -28,7 +34,7 @@ export class ProtocolError extends Error {
     if (details !== undefined) this.details = details
   }
 
-  toJSON() {
+  toJSON(): { error: string; code: ErrorCode; details?: unknown } {
     return {
       error: this.message,
       code: this.code,
@@ -37,14 +43,14 @@ export class ProtocolError extends Error {
   }
 }
 
-export const badRequest = (message, details) =>
+export const badRequest = (message: string, details?: unknown): ProtocolError =>
   new ProtocolError(ERROR_CODES.BAD_REQUEST, message, 400, details)
 
-export const notFound = (message = '未找到目标资源') =>
+export const notFound = (message = '未找到目标资源'): ProtocolError =>
   new ProtocolError(ERROR_CODES.NOT_FOUND, message, 404)
 
-export const conflict = (message, details) =>
+export const conflict = (message: string, details?: unknown): ProtocolError =>
   new ProtocolError(ERROR_CODES.CONFLICT, message, 409, details)
 
-export const unauthorized = (message = '未授权访问') =>
+export const unauthorized = (message = '未授权访问'): ProtocolError =>
   new ProtocolError(ERROR_CODES.UNAUTHORIZED, message, 401)

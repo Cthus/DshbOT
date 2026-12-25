@@ -1,8 +1,11 @@
-/**
- * Single non-reentrant scheduler loop for recurring Dot schedules.
- */
+import type { Schedule } from '@dshbot/protocol'
+import type { AppDatabase } from './db/database.ts'
 
-export function localTimeParts(nowMs, timeZone = 'Asia/Hong_Kong') {
+export function localTimeParts(nowMs: number, timeZone = 'Asia/Hong_Kong'): {
+  dayKey: string
+  hhmm: string
+  weekday: number
+} {
   const fmt = new Intl.DateTimeFormat('en-GB', {
     timeZone,
     year: 'numeric',
@@ -14,7 +17,7 @@ export function localTimeParts(nowMs, timeZone = 'Asia/Hong_Kong') {
     hour12: false,
   })
   const parts = Object.fromEntries(fmt.formatToParts(new Date(nowMs)).map((p) => [p.type, p.value]))
-  const weekdayMap = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }
+  const weekdayMap: Record<string, number> = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }
   const hh = parts.hour === '24' ? '00' : parts.hour
   return {
     dayKey: `${parts.year}-${parts.month}-${parts.day}`,
@@ -23,11 +26,23 @@ export function localTimeParts(nowMs, timeZone = 'Asia/Hong_Kong') {
   }
 }
 
-export function createScheduler({ db, timeZone = 'Asia/Hong_Kong', tickMs = 30000, onFire, onHeartbeat }) {
-  let timer = null
+export function createScheduler({
+  db,
+  timeZone = 'Asia/Hong_Kong',
+  tickMs = 30000,
+  onFire,
+  onHeartbeat,
+}: {
+  db: AppDatabase
+  timeZone?: string
+  tickMs?: number
+  onFire: (sch: Schedule) => Promise<void> | void
+  onHeartbeat?: () => void
+}) {
+  let timer: ReturnType<typeof setInterval> | null = null
   let busy = false
 
-  async function tick() {
+  async function tick(): Promise<void> {
     if (busy) return
     busy = true
     try {
@@ -51,12 +66,12 @@ export function createScheduler({ db, timeZone = 'Asia/Hong_Kong', tickMs = 3000
   }
 
   return {
-    start() {
+    start(): void {
       if (timer) return
       timer = setInterval(() => void tick(), tickMs)
       timer.unref?.()
     },
-    stop() {
+    stop(): void {
       if (!timer) return
       clearInterval(timer)
       timer = null

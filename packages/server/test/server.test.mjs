@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createV4Server } from '../src/server.js'
+import { createV4Server } from '../src/server.ts'
 import { migrateV3ToV4 } from '../../../scripts/migrate-v3-to-v4.mjs'
 
 function makeFakeLlm(replyText, toolCallsOnce = null) {
