@@ -1,5 +1,33 @@
 # DshbOT
 
+DshbOT 是一个面向 **DeepSeek Harness (DSH)** 的常驻 AI 助手插件产品：**本地 DSH 插件**提供界面与安全 HTTP/WS 桥接；**独立 Dot 云端服务**运行在你的服务器或任意 Docker 主机上，持久保存会话、长期记忆、邮箱、定时任务与可选云浏览器。
+
+## 3 步快速开始
+
+### 1. 部署云端 Dot 服务（Docker Compose 一键）
+
+```sh
+git clone https://github.com/Cthus/DshbOT.git && cd DshbOT
+./scripts/setup-cloud.sh                  # 自动生成随机 Token，写入 .env（0600），启动并等待健康检查
+# 如需同时启动远端云浏览器：
+./scripts/setup-cloud.sh --with-browser
+```
+
+### 2. 安装本地 DSH 插件
+
+- 从 [GitHub Releases](https://github.com/Cthus/DshbOT/releases) 下载 `dshbot-*.tgz`（或直接使用仓库中的 `local/dsh-plugin`）并加载到 DSH。
+- 仓库打 `v*` tag 时会自动跑测试并打包发布。
+
+### 3. 连接云端服务（任选一种）
+
+- **最简单（面板内引导）**：打开 DSH 中的 DshbOT 面板，直接填写云端服务地址（或本地 SSH 隧道地址）和 `.env` 中的 `DSHBOT_API_TOKEN`，点击「测试并保存」。
+- **脚本配置（无须手改 JSON）**：
+  - Windows：`.\local\access\Setup-Bridge.ps1 -Url http://127.0.0.1:13080`
+  - macOS / Linux：`./local/access/setup-bridge.sh --url http://127.0.0.1:13080`
+- 如云端只监听回环地址，先用 `local/access/Connect-DshbOT.ps1 -Server <你的SSH别名>` 建立私有隧道。
+
+---
+
 DshbOT 由两部分组成：**本地 DSH 里的 DshbOT 插件**只提供界面和 HTTP 桥接；**独立的 Dot 服务**运行在云主机（或任意独立 Node 进程）上，保存唯一 Dot 的状态、会话、记忆、邮箱与定时任务，并自己驱动模型和工具循环。云主机不安装、不启动 DSH。
 
 ```
