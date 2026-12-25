@@ -38,11 +38,15 @@ export function migrateV3ToV4({ sourceDir, targetDbPath, checkOnly = false }) {
     ? JSON.parse(readFileSync(sessionFile, 'utf8'))
     : null
 
+  const memoryItems = Array.isArray(dot.memory)
+    ? dot.memory
+    : (Array.isArray(dot.memory?.items) ? dot.memory.items : [])
+
   const summary = {
     sourceDigest: digest,
     dotName: dot.name ?? 'Dot',
     topics: Array.isArray(dot.activities) ? dot.activities.length : 0,
-    memories: Array.isArray(dot.memory) ? dot.memory.length : 0,
+    memories: memoryItems.length,
     schedules: Array.isArray(dot.schedules) ? dot.schedules.length : 0,
     sessionEvents: Array.isArray(sessionData?.events) ? sessionData.events.length : 0,
     migrated: false,
@@ -72,7 +76,7 @@ export function migrateV3ToV4({ sourceDir, targetDbPath, checkOnly = false }) {
       topicIds.add(act.id)
     }
 
-    for (const mem of (dot.memory ?? [])) {
+    for (const mem of memoryItems) {
       if (!mem?.content) continue
       db.memories.create({
         id: mem.id || undefined,
