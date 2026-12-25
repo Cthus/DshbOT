@@ -11,7 +11,7 @@
   },
   "main": "./src/host/index.js",
   "scripts": {
-    "test": "node --test test/host.test.mjs test/ui.smoke.mjs test/agent.e2e.mjs"
+    "test": "node --test test/cloud-bridge.test.mjs test/ui.smoke.mjs test/agent.e2e.mjs"
   },
   "files": [
     "src",
@@ -26,5 +26,8 @@
       "platform": "web",
       "immediately": true
     }
+  },
+  "dependencies": {
+    "ws": "^8.18.3"
   }
 }

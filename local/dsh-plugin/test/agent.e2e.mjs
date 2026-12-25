@@ -7,21 +7,24 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import test from 'node:test'
+import { startStandalone } from '../../../cloud/service/standalone.js'
 
 const enabled = process.env.DSHBOT_AGENT_E2E === '1'
 const debug = process.env.DSHBOT_AGENT_E2E_DEBUG === '1'
 const ROUTE = '/dshbot-api'
+const SERVICE_TOKEN = 'agent-e2e-token'
 const MARK_A = '【E2E-A】'
 const MARK_B = '【E2E-B】'
 
 /**
- * End-to-end acceptance for the generic task agent.
+ * End-to-end acceptance for the generic task agent on the standalone service,
+ * with DSH Web only hosting the packaged plugin and bridging the Dot API.
  *
- * A local scripted model drives the real dshbot plugin and DSH agent loop.
- * The first task follows the BOSS 直聘 template on a local mock recruitment
- * site: search → chat → confirm through dshbot_ask → apply → summary email.
- * The second task visits a different mock site, looks up an order and emails
- * the result through the same browser/email/ask mechanism.
+ * A local scripted OpenAI-compatible model drives the real standalone runtime
+ * (cloud/agent/runtime.js). The first task follows the BOSS 直聘 template on a
+ * local mock recruitment site: search → chat → confirm through dshbot_ask →
+ * apply → summary email. The second task visits a different mock site, looks
+ * up an order and emails the result through the same browser/email/ask loop.
  */
 test('the Dot completes a mock recruitment task and reuses the agent for an order task', { skip: !enabled && 'DSHBOT_AGENT_E2E!=1' }, async t => {
   const applications = []
@@ -133,46 +136,63 @@ test('the Dot completes a mock recruitment task and reuses the agent for an orde
     if (start < 0) return null
     let step = 0
     for (let i = start + 1; i < messages.length; i++) {
-      const message = messages[i]
-      if (message?.role !== 'user' || !Array.isArray(message.content)) continue
-      for (const block of message.content) if (block?.type === 'tool_result') step += 1
+      if (messages[i]?.role === 'tool') step += 1
     }
     return { task: text.includes(MARK_B) ? 'B' : 'A', step }
   }
 
+  // OpenAI-compatible scripted model for the standalone runtime. DSH Web
+  // itself no longer runs the Dot agent; its own model calls get a plain
+  // Anthropic SSE fallback so any DSH-side requests still complete.
   const model = createServer(async (req, res) => {
     let body = ''
     for await (const chunk of req) body += chunk
     if (debug) await writeFile(join(resolve(process.env.DSHBOT_AGENT_E2E_DEBUG_DIR ?? '.'), 'model-request.json'), body)
     let request
     try { request = JSON.parse(body) } catch { request = {} }
-    const selected = currentScript(request.messages)
-    const script = selected ? scripts[selected.task]?.[selected.step] : null
+    if (req.url?.startsWith('/v1/')) {
+      const selected = currentScript(request.messages)
+      const script = selected ? scripts[selected.task]?.[selected.step] : null
+      const browserName = Array.isArray(request.tools) && request.tools.some(tool => tool?.function?.name === 'browser_use')
+        ? 'browser_use' : 'dshbot_browser'
+      const toolName = script?.tool === 'dshbot_browser' ? browserName : script?.tool
+      const message = script?.tool
+        ? {
+            role: 'assistant', content: null,
+            tool_calls: [{
+              id: 'call_' + randomUUID(), type: 'function',
+              function: { name: toolName, arguments: JSON.stringify(script.input ?? {}) },
+            }],
+          }
+        : { role: 'assistant', content: script?.text ?? '测试模型没有匹配到任务步骤' }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({
+        id: 'chatcmpl-' + randomUUID(), object: 'chat.completion', created: Date.now(), model: request.model,
+        choices: [{ index: 0, message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }],
+        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      }))
+      return
+    }
     const usage = { input_tokens: 10, output_tokens: 5 }
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     const emit = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`)
     emit('message_start', { message: {
       id: 'msg_' + randomUUID(), role: 'assistant', type: 'message', model: request.model, content: [], usage,
     } })
-    if (script?.tool) {
-      emit('content_block_start', { index: 0, content_block: {
-        type: 'tool_use', id: 'toolu_' + randomUUID(), name: script.tool, input: {},
-      } })
-      emit('content_block_delta', { index: 0, delta: {
-        type: 'input_json_delta', partial_json: JSON.stringify(script.input ?? {}),
-      } })
-    } else {
-      const text = script?.text ?? '测试模型没有匹配到任务步骤'
-      emit('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
-      emit('content_block_delta', { index: 0, delta: { type: 'text_delta', text } })
-    }
+    emit('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
+    emit('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'ok' } })
     emit('content_block_stop', { index: 0 })
-    emit('message_delta', { delta: { stop_reason: script?.tool ? 'tool_use' : 'end_turn', stop_sequence: null }, usage })
+    emit('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage })
     emit('message_stop', {})
     res.end()
   })
   await new Promise(resolveListen => model.listen(0, '127.0.0.1', resolveListen))
-  t.after(() => model.close())
+  const modelBase = `http://127.0.0.1:${model.address().port}`
+  let host
+  t.after(async () => {
+    if (host) await host.close().catch(() => {})
+    await new Promise(resolveClose => { model.close(resolveClose); model.closeAllConnections?.() })
+  })
 
   const cli = resolve(process.env.DSH_REPO ?? 'D:/deepseek-harness', 'apps/cli/lib/bin.js')
   const home = await mkdtemp(join(tmpdir(), 'dshbot-agent-e2e-'))
@@ -184,11 +204,14 @@ test('the Dot completes a mock recruitment task and reuses the agent for an orde
     dependencies: { dshbot: `link:${resolve('.')}` },
     dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dshbot'] } },
   }))
-  const storage = join(home, 'storages', 'dshbot')
-  await mkdir(storage, { recursive: true })
   const dotId = 'dot-agent-e2e'
-  await writeFile(join(storage, 'state.json'), JSON.stringify({
-    version: 1,
+  const serviceData = join(home, 'service-data')
+  await mkdir(serviceData, { recursive: true })
+  await writeFile(join(serviceData, 'state.json'), JSON.stringify({
+    version: 3,
+    // Simulates the state produced by migrate-data for a DSH-hosted profile:
+    // profile settings are kept and the service creates its own bound session.
+    allowNewSession: true,
     dots: [{
       id: dotId, name: 'E2E 助手', emoji: '🧪', greet: false, chat: false, browser: true,
       mailbox: { enabled: true, mode: 'local', localpart: 'dot', name: 'E2E 助手', autoReply: true },
@@ -197,16 +220,39 @@ test('the Dot completes a mock recruitment task and reuses the agent for an orde
     }],
   }))
 
+  const browserEnvKeys = ['DSHBOT_BROWSER_URL', 'DSHBOT_BROWSER_KEY', 'DSHBOT_BROWSER_ADMIN_KEY', 'DSHBOT_BROWSER_DOT_ID', 'DSHBOT_BROWSER_ALLOW_LOCAL']
+  const savedBrowserEnv = Object.fromEntries(browserEnvKeys.map(key => [key, process.env[key]]))
+  for (const key of ['DSHBOT_BROWSER_URL', 'DSHBOT_BROWSER_KEY', 'DSHBOT_BROWSER_ADMIN_KEY', 'DSHBOT_BROWSER_DOT_ID']) delete process.env[key]
+  process.env.DSHBOT_BROWSER_ALLOW_LOCAL = '1'
+  host = await startStandalone({
+    dataDir: serviceData, token: SERVICE_TOKEN, port: 0, routineTickMs: 50,
+    logger: { info() {}, log() {}, warn() {}, error() {} },
+    llmOptions: { baseUrl: modelBase + '/v1', apiKey: 'local-test', model: 'e2e-test' },
+    maxSteps: 20,
+  })
+  // The standalone service must be ready before DSH Web starts bridging to it.
+  for (let i = 0; i < 100; i++) {
+    const response = await fetch(host.origin + '/dshbot-api/state', { headers: { authorization: `Bearer ${SERVICE_TOKEN}` } })
+    if (response.status === 200) {
+      const state = await response.json()
+      if (state.ready === true && state.dots?.[0]?.attached === true) break
+    }
+    if (i === 99) assert.fail('独立服务没有就绪')
+    await sleep(100)
+  }
+
+  const childEnv = {
+    ...process.env,
+    DSHBOT_CLOUD_URL: host.origin,
+    DSHBOT_CLOUD_TOKEN: SERVICE_TOKEN,
+    DSH_HOME: home,
+    DEEPSEEK_API_KEY: 'local-test',
+    DEEPSEEK_BASE_URL: modelBase + '/anthropic',
+  }
+  delete childEnv.DSHBOT_SERVER_MODE
   const child = spawn(process.execPath, [cli, 'web', '--host', '127.0.0.1', '--port', '0', '--no-open'], {
     cwd: home, windowsHide: true,
-    env: {
-      ...process.env,
-      DSHBOT_SERVER_MODE: '1',
-      DSHBOT_BROWSER_ALLOW_LOCAL: '1',
-      DSH_HOME: home,
-      DEEPSEEK_API_KEY: 'local-test',
-      DEEPSEEK_BASE_URL: `http://127.0.0.1:${model.address().port}/anthropic`,
-    },
+    env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let log = ''
@@ -217,6 +263,11 @@ test('the Dot completes a mock recruitment task and reuses the agent for an orde
         const timer = setTimeout(resolve, 3000)
         child.once('exit', () => { clearTimeout(timer); resolve() })
       })
+    }
+    if (host) { await host.close().catch(() => {}); host = undefined }
+    for (const key of browserEnvKeys) {
+      if (savedBrowserEnv[key] === undefined) delete process.env[key]
+      else process.env[key] = savedBrowserEnv[key]
     }
     if (debug) console.log('E2E debug home:', home)
     else await rm(home, { recursive: true, force: true }).catch(() => {})
@@ -262,7 +313,6 @@ test('the Dot completes a mock recruitment task and reuses the agent for an orde
     try { await api('/state'); ready = true } catch { await sleep(500) }
   }
   assert.ok(ready, 'dshbot API did not become ready ' + log.slice(-500))
-  await api('/open', { dotId })
 
   async function waitForTask(marker, answerAsks) {
     const deadline = Date.now() + 120000
@@ -312,7 +362,7 @@ test('the Dot completes a mock recruitment task and reuses the agent for an orde
   await waitIdle()
   assert.equal(second.answers, 0)
   assert.equal(second.task.status, 'completed')
-  assert.ok(second.task.toolSteps.some(step => step.name === 'dshbot_browser'))
+  assert.ok(second.task.toolSteps.some(step => step.name === 'dshbot_browser' || step.name === 'browser_use'))
   assert.ok(second.task.toolSteps.some(step => step.name === 'send_email'))
 
   const applied = await (async () => {
