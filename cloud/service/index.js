@@ -1845,8 +1845,10 @@ export async function apply(ctx, options = {}) {
       const requested = url.searchParams.get('sessionId')
       const before = url.searchParams.get('before')
       const requestedActivity = url.searchParams.get('activityId') || ''
-      const activityId = requestedActivity !== '' ? requestedActivity : resolveActivityId(dot.activities, '')
-      if (activityId === '' || !activityById(dot.activities, activityId)) return json(res, 404, { error: '没有这个活动' })
+      const viewAll = requestedActivity === 'all' || url.searchParams.get('all') === '1'
+      const activityId = viewAll ? 'all' : (requestedActivity !== '' ? requestedActivity : resolveActivityId(dot.activities, ''))
+      const filterActivity = viewAll ? null : activityId
+      if (!viewAll && (activityId === '' || !activityById(dot.activities, activityId))) return json(res, 404, { error: '没有这个活动' })
       if ((requested !== null && requested !== sessionId) || (before !== null && !requested)) {
         return json(res, 409, { error: 'Dot 会话已变化，请刷新', sessionId })
       }
@@ -1861,16 +1863,16 @@ export async function apply(ctx, options = {}) {
         const cache = dot.cache?.sessionId === sessionId ? dot.cache : null
         if (cache && before === null) {
           const hasLocal = requested && url.searchParams.has('through')
-          const cacheRows = cache.rows.filter(row => (row.activityId || '') === activityId)
+          const cacheRows = viewAll ? cache.rows : cache.rows.filter(row => (row.activityId || '') === activityId)
           return json(res, 200, { sessionId, activityId, cached: true, at: cache.at, seq: null, running: false, streaming: '',
-            rows: hasLocal ? undefined : cacheRows, ask: askView(dot, activityId), browserTakeover: takeover, fontSize, ...activityMeta })
+            rows: hasLocal ? undefined : cacheRows, ask: askView(dot, filterActivity), browserTakeover: takeover, fontSize, ...activityMeta })
         }
         live = await recovery
         if (!live) return json(res, 503, { error: '会话连接已断开' })
       }
       if (before !== null) {
         return json(res, 200, {
-          sessionId, activityId, ...chatPage(live.session, { before, activityId }), browserTakeover: takeover, fontSize, ...activityMeta,
+          sessionId, activityId, ...chatPage(live.session, { before, activityId: filterActivity }), browserTakeover: takeover, fontSize, ...activityMeta,
         })
       }
       const seq = live.session.seq
@@ -1878,12 +1880,12 @@ export async function apply(ctx, options = {}) {
       const through = requested && url.searchParams.has('seq') && Number(url.searchParams.get('seq')) < seq
         ? url.searchParams.get('through') : null
       const liveRunning = live.status === 'running'
-      const running = liveRunning && (runningActivityOf(live) ?? '') === activityId
+      const running = viewAll ? liveRunning : (liveRunning && (runningActivityOf(live) ?? '') === activityId)
       const streamEntry = streaming.get(sessionId)
       return json(res, 200, { sessionId, activityId, cached: false, seq, running,
-        streaming: running && streamEntry?.activityId === activityId ? streamEntry.text : '',
-        ...(!unchanged && chatPage(live.session, { through, activityId })),
-        ask: askView(dot, activityId), browserTakeover: takeover, fontSize, ...activityMeta })
+        streaming: running && (viewAll || streamEntry?.activityId === activityId) ? (streamEntry?.text ?? '') : '',
+        ...(!unchanged && chatPage(live.session, { through, activityId: filterActivity })),
+        ask: askView(dot, filterActivity), browserTakeover: takeover, fontSize, ...activityMeta })
     }
 
     if (path === '/activity' && method === 'GET') {

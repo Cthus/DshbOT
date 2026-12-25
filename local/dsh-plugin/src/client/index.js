@@ -1037,18 +1037,27 @@ window.__ModuleLoader__.load({
               onClick: () => visible < rows.length ? reveal() : loadOlder.current?.(),
             }, reading && visible >= rows.length ? '正在加载…' : '查看更早的对话'),
             historyError && h('div', { className: 'dshbot-error', role: 'alert' }, historyError),
-            messages.map(message => h('div', { key: message.key, className: 'dshbot-msg-row is-' + message.role },
-              h('div', { className: 'dshbot-msg is-' + message.role },
-                message.replyTo?.excerpt && h('div', { className: 'dshbot-quote' }, '回复：' + message.replyTo.excerpt),
-                message.role === 'assistant'
-                  ? h(MarkdownText, { text: message.text, labels })
-                  : h(React.Fragment, null,
-                    h(MessageImages, { images: message.images }),
-                    message.text ? h(React.Fragment, null, message.text) : null)),
-              message.role !== 'scheduled' && h('button', {
-                type: 'button', className: 'dshbot-reply-btn', title: '回复这条消息', 'aria-label': '回复这条消息',
-                onClick: () => startReply(message),
-              }, '回复'))),
+            messages.map(message => {
+              const actTitle = message.activityId && activities.find(item => item.id === message.activityId)?.title
+              return h('div', { key: message.key, className: 'dshbot-msg-row is-' + message.role },
+                h('div', { className: 'dshbot-msg-col' },
+                  activityId === 'all' && actTitle && h('button', {
+                    type: 'button', className: 'dshbot-act-tag',
+                    title: '仅查看「' + actTitle + '」的对话',
+                    onClick: () => onSwitchActivity?.(message.activityId),
+                  }, actTitle),
+                  h('div', { className: 'dshbot-msg is-' + message.role },
+                    message.replyTo?.excerpt && h('div', { className: 'dshbot-quote' }, '回复：' + message.replyTo.excerpt),
+                    message.role === 'assistant'
+                      ? h(MarkdownText, { text: message.text, labels })
+                      : h(React.Fragment, null,
+                        h(MessageImages, { images: message.images }),
+                        message.text ? h(React.Fragment, null, message.text) : null))),
+                message.role !== 'scheduled' && h('button', {
+                  type: 'button', className: 'dshbot-reply-btn', title: '回复这条消息（自动归入该活动上下文）', 'aria-label': '回复这条消息',
+                  onClick: () => startReply(message),
+                }, '回复'))
+            }),
             pending.map(message => h('div', { key: message.key, className: 'dshbot-msg is-user' },
               message.replyTo?.excerpt && h('div', { className: 'dshbot-quote' }, '回复：' + message.replyTo.excerpt),
               h(MessageImages, { images: message.images }),
@@ -1266,7 +1275,7 @@ window.__ModuleLoader__.load({
         async function refresh() {
           try {
             const result = await api('/activity?dotId=' + encodeURIComponent(dotId)
-              + '&activityId=' + encodeURIComponent(activityId))
+              + (activityId && activityId !== 'all' ? '&activityId=' + encodeURIComponent(activityId) : ''))
             if (!disposed) {
               setData(result)
               setFailed(false)
@@ -1323,7 +1332,8 @@ window.__ModuleLoader__.load({
         onActivitiesChanged?.(result.activities)
         onSelectActivity?.(result.activeActivityId || next?.id || '')
       })
-      const currentActivity = activities.find(item => item.id === activityId)
+      const currentActivity = activityId && activityId !== 'all' ? activities.find(item => item.id === activityId) : null
+      const activityTitleOf = id => activities.find(item => item.id === id)?.title || ''
       const date = time => new Date(time).toLocaleDateString('zh-CN', { timeZone: data?.timeZone })
       const statuses = { completed: '已完成', running: '执行中', blocked: '等待输入', aborted: '已停止', error: '失败', interrupted: '已中断' }
       const stepStatus = { pending: '待做', in_progress: '进行中', completed: '完成', running: '进行中', done: '完成', error: '失败', interrupted: '中断' }
@@ -1369,7 +1379,13 @@ window.__ModuleLoader__.load({
             }),
             h('button', { type: 'submit', className: 'dshbot-primary', disabled: busy || !newTitle.trim() }, '创建')),
           activities.length > 0 && h('div', { className: 'dshbot-activity-bar' },
-            h('div', { className: 'dshbot-activity-list', role: 'group', 'aria-label': '选择活动' },
+            h('div', { className: 'dshbot-activity-list', role: 'group', 'aria-label': '筛选活动' },
+              h('button', {
+                type: 'button',
+                className: 'dshbot-activity-chip' + (!activityId || activityId === 'all' ? ' is-on' : ''),
+                'aria-pressed': !activityId || activityId === 'all',
+                onClick: () => { setFilter('all'); setEditing(false); setConfirmDelete(false); renamedFor.current = ''; onSelectActivity?.('all') },
+              }, '全部'),
               activities.map(item => h('button', {
                 key: item.id, type: 'button',
                 className: 'dshbot-activity-chip' + (item.id === activityId ? ' is-on' : ''),
@@ -1431,6 +1447,9 @@ window.__ModuleLoader__.load({
                     h('b', null, title),
                     h('time', null, time)),
                   h('span', { className: 'dshbot-task-sub' },
+                    (!activityId || activityId === 'all') && activityTitleOf(item.activityId)
+                      ? h('span', { className: 'dshbot-task-act' }, activityTitleOf(item.activityId))
+                      : null,
                     status, scheduled && ' · 定时任务', item.steps ? ` · ${item.steps} 次调用` : '',
                     preview ? ` · ${preview}` : '')),
                 h(Icon, { name: 'down' })),
@@ -2659,29 +2678,26 @@ window.__ModuleLoader__.load({
       }, [dot.activities])
       React.useEffect(() => {
         const list = Array.isArray(dot.activities) ? dot.activities : []
-        const valid = id => list.some(item => item.id === id)
-        if (!valid(activityId)) {
-          setActivityId(valid(dot.activeActivityId) ? dot.activeActivityId : (list[0]?.id ?? ''))
+        const valid = id => id === 'all' || list.some(item => item.id === id)
+        if (!activityId) {
+          setActivityId('all')
           return
         }
-        // Reopening the panel lands on the Dot's last active activity, and a
-        // polled profile update follows Dot's own switches unless the user
-        // just picked an activity manually.
-        if (valid(dot.activeActivityId) && dot.activeActivityId !== activityId
-          && Date.now() - manualSwitchAt.current >= 1500) {
-          setActivityId(dot.activeActivityId)
+        if (!valid(activityId)) {
+          setActivityId('all')
         }
       }, [dot.id, dot.activities, dot.activeActivityId])
       const chooseActivity = id => {
         manualSwitchAt.current = Date.now()
-        setActivityId(id)
-        if (id) api('/activities/select', { dotId: dot.id, activityId: id }).catch(() => {})
+        setActivityId(id || 'all')
+        if (id && id !== 'all') api('/activities/select', { dotId: dot.id, activityId: id }).catch(() => {})
       }
-      // Dot may auto-create/switch activities mid-turn; follow unless the user
-      // just switched manually and a stale poll response is racing with it.
+      // In unified long-conversation mode ('all'), keep the user in the single
+      // continuous timeline instead of jerking them into a separate room.
       const followActivity = id => {
+        if (activityId === 'all') return
         if (Date.now() - manualSwitchAt.current < 1500) return
-        setActivityId(id)
+        setActivityId(id || 'all')
       }
       const applyActivities = list => {
         if (Array.isArray(list)) setActivities(list)
@@ -2789,9 +2805,11 @@ window.__ModuleLoader__.load({
             h(Face, { value: dot.emoji }), h('strong', null, dot.name)),
           activities.length > 0 && h('div', { className: 'dshbot-activity-pick' },
             h('select', {
-              'aria-label': '当前活动', title: '切换活动', value: activityId,
+              'aria-label': '筛选活动视图', title: '默认显示全部对话，也可按活动筛选', value: activityId || 'all',
               onChange: event => chooseActivity(event.target.value),
-            }, activities.map(item => h('option', { key: item.id, value: item.id }, item.title)))),
+            },
+              h('option', { value: 'all' }, '全部对话'),
+              activities.map(item => h('option', { key: item.id, value: item.id }, item.title)))),
           h('div', { className: 'dshbot-head-actions' },
             h('div', { className: 'dshbot-font', role: 'group', 'aria-label': '聊天字号' },
               h('button', {
@@ -3397,7 +3415,14 @@ window.__ModuleLoader__.load({
 .dshbot-grow{flex:1}
 .dshbot-activity-pick{display:flex;align-items:center;min-width:0;margin-left:auto;flex:0 1 auto}
 .dshbot-activity-pick select{font:inherit;font-size:12.5px;font-weight:500;max-width:170px;min-width:0;background:var(--dot-surface);border:1px solid var(--dot-line);border-radius:9999px;padding:6px 12px;color:inherit;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.05)}
-.dshbot-msg-row{display:flex;align-items:center;gap:6px;width:100%}
+.dshbot-msg-row{display:flex;align-items:flex-end;gap:6px;width:100%}
+.dshbot-msg-col{display:flex;flex-direction:column;gap:4px;max-width:min(calc(100% * .82),82%);min-width:0}
+.dshbot-msg-row.is-user .dshbot-msg-col{align-items:flex-end}
+.dshbot-msg-row .dshbot-msg-col .dshbot-msg{max-width:100%}
+.dshbot-act-tag{align-self:flex-start;border:1px solid var(--dot-line);background:var(--dot-elevated);color:var(--dot-muted);font:inherit;font-size:11px;font-weight:500;line-height:1.2;padding:2px 8px;border-radius:9999px;cursor:pointer}
+.dshbot-msg-row.is-user .dshbot-act-tag{align-self:flex-end}
+.dshbot-act-tag:hover{background:var(--dot-soft);color:var(--dot-ink)}
+.dshbot-task-act{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:9999px;background:color-mix(in oklab,currentColor 8%,transparent);font-size:10.5px;font-weight:500;color:var(--dot-ink)}
 .dshbot-msg-row.is-user{flex-direction:row-reverse}
 .dshbot-msg-row .dshbot-msg{margin-left:0}
 .dshbot-reply-btn{flex:none;border:0;background:transparent;color:inherit;font:inherit;font-size:12px;opacity:0;padding:4px 6px;border-radius:6px;cursor:pointer}
