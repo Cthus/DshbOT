@@ -514,53 +514,66 @@ window.__ModuleLoader__.load({
               key: icon, 'aria-label': '头像 ' + icon, 'aria-pressed': draft.emoji === icon,
               onClick: () => set({ emoji: icon }),
             }, h(Face, { value: icon })))),
-            toggle('上线问候', draft.greet, greet => set({ greet })),
-            toggle('空闲闲聊', draft.chat, chat => set({ chat })),
-            toggle('云浏览器', draft.browser === true, browser => set({ browser })),
-            h('div', { className: 'dshbot-schedules' },
-              h('div', { className: 'dshbot-section-head' },
-                h('span', null, '定时任务', h('span', { className: 'dshbot-muted' }, ' · 按本机时区')),
-                h('button', { className: 'dshbot-ghost', type: 'button', onClick: addSchedule }, '添加任务')),
-              draft.schedules.length === 0 && h('div', { className: 'dshbot-muted' }, '还没有定时任务。到点时 Dot 会自己开始这一轮对话。'),
-              draft.schedules.map((task, index) => h('div', { className: 'dshbot-schedule', key: task.id || index },
-                h('div', { className: 'dshbot-schedule-head' },
-                  h('input', {
-                    'aria-label': '任务名称', placeholder: '任务名称（可选）', maxLength: 120,
-                    value: task.title || '', onChange: event => setSchedule(index, { title: event.target.value }),
-                  }),
-                  h('button', {
-                    className: 'dshbot-ghost', type: 'button', 'aria-label': '删除任务',
-                    onClick: () => removeSchedule(index),
-                  }, '删除')),
-                h('div', { className: 'dshbot-schedule-when' },
-                  h('input', {
-                    type: 'time', 'aria-label': '执行时间', value: task.time || '09:00',
-                    onChange: event => setSchedule(index, { time: event.target.value }),
-                  }),
-                  h('div', { className: 'dshbot-weekdays', role: 'group', 'aria-label': '执行星期' },
-                    WEEKDAYS.map(([value, label]) => {
-                      const on = selectedWeekdays(task).includes(value)
-                      return h('button', {
-                        key: value, type: 'button', className: 'dshbot-day' + (on ? ' dshbot-day-on' : ''),
-                        'aria-label': '星期' + label, 'aria-pressed': on,
-                        onClick: () => toggleDay(index, value),
-                      }, label)
-                    }))),
-                toggle('启用', task.enabled === true, enabled => setSchedule(index, { enabled })),
-                h('label', { className: 'dshbot-schedule-activity' },
-                  h('span', { className: 'dshbot-muted' }, '归属活动'),
-                  h('select', {
-                    'aria-label': '归属活动',
-                    value: task.activityId || '',
-                    onChange: event => setSchedule(index, { activityId: event.target.value }),
-                  }, scheduleActivityOptions.map(([value, label]) =>
-                    h('option', { key: value || 'auto', value }, label)))),
-                h('textarea', {
-                  rows: 3, maxLength: 4000, 'aria-label': '任务内容', placeholder: '到点要 Dot 做什么',
-                  value: task.prompt || '', onChange: event => setSchedule(index, { prompt: event.target.value }),
-                })))),
             h('details', { className: 'dshbot-section' },
-              h('summary', null, '长期记忆', h('span', { className: 'dshbot-muted' }, ' · 只在说「记住」时写入')),
+              h('summary', null, '行为偏好'),
+              toggle('上线问候', draft.greet, greet => set({ greet })),
+              toggle('空闲闲聊', draft.chat, chat => set({ chat })),
+              toggle('云浏览器', draft.browser === true, browser => set({ browser }))),
+            h('details', { className: 'dshbot-section' },
+              h('summary', null, '定时任务', h('span', { className: 'dshbot-muted' },
+                draft.schedules.length ? ` · ${draft.schedules.length} 项` : ' · 暂无')),
+              h('div', { className: 'dshbot-schedules' },
+                h('div', { className: 'dshbot-section-head' },
+                  h('span', { className: 'dshbot-muted' }, '按云端时区自动执行'),
+                  h('button', { className: 'dshbot-ghost', type: 'button', onClick: addSchedule }, '+ 添加')),
+                draft.schedules.length === 0 && h('div', { className: 'dshbot-muted' }, '还没有定时任务。'),
+                draft.schedules.map((task, index) => {
+                  const days = selectedWeekdays(task)
+                  const dayLabel = days.length === 7 ? '每天' : days.map(v => WEEKDAYS.find(([d]) => d === v)?.[1] ?? '').join('、')
+                  return h('details', { className: 'dshbot-schedule-fold', key: task.id || index },
+                    h('summary', null,
+                      h('strong', null, task.title || '未命名任务'),
+                      h('span', { className: 'dshbot-muted' }, `${task.time || '09:00'} · ${dayLabel || '未设星期'} · ${task.enabled ? '已启用' : '已停用'}`)),
+                    h('div', { className: 'dshbot-schedule' },
+                      h('div', { className: 'dshbot-schedule-head' },
+                        h('input', {
+                          'aria-label': '任务名称', placeholder: '任务名称', maxLength: 120,
+                          value: task.title || '', onChange: event => setSchedule(index, { title: event.target.value }),
+                        }),
+                        h('button', {
+                          className: 'dshbot-ghost', type: 'button', 'aria-label': '删除任务',
+                          onClick: () => removeSchedule(index),
+                        }, '删除')),
+                      h('div', { className: 'dshbot-schedule-when' },
+                        h('input', {
+                          type: 'time', 'aria-label': '执行时间', value: task.time || '09:00',
+                          onChange: event => setSchedule(index, { time: event.target.value }),
+                        }),
+                        h('div', { className: 'dshbot-weekdays', role: 'group', 'aria-label': '执行星期' },
+                          WEEKDAYS.map(([value, label]) => {
+                            const on = days.includes(value)
+                            return h('button', {
+                              key: value, type: 'button', className: 'dshbot-day' + (on ? ' dshbot-day-on' : ''),
+                              'aria-label': '星期' + label, 'aria-pressed': on,
+                              onClick: () => toggleDay(index, value),
+                            }, label)
+                          }))),
+                      toggle('启用', task.enabled === true, enabled => setSchedule(index, { enabled })),
+                      h('label', { className: 'dshbot-schedule-activity' },
+                        h('span', { className: 'dshbot-muted' }, '归属活动'),
+                        h('select', {
+                          'aria-label': '归属活动',
+                          value: task.activityId || '',
+                          onChange: event => setSchedule(index, { activityId: event.target.value }),
+                        }, scheduleActivityOptions.map(([value, label]) =>
+                          h('option', { key: value || 'auto', value }, label)))),
+                      h('textarea', {
+                        rows: 3, maxLength: 4000, 'aria-label': '任务内容', placeholder: '到点要 Dot 做什么',
+                        value: task.prompt || '', onChange: event => setSchedule(index, { prompt: event.target.value }),
+                      })))
+                }))),
+            h('details', { className: 'dshbot-section' },
+              h('summary', null, '长期记忆'),
               h(MemoryPanel, { dotId: draft.id })),
             h('details', { className: 'dshbot-section' },
               h('summary', null, '独立邮箱', h('span', { className: 'dshbot-muted' }, ' · ' + (draft.mailbox.enabled ? mailAddress : '未启用'))),
@@ -3067,10 +3080,16 @@ window.__ModuleLoader__.load({
 .dshbot-font button:hover{background:var(--dot-elevated);opacity:1}
 .dshbot-font button:disabled{opacity:.28;cursor:default}
 .dshbot-switch{display:flex;align-items:center;justify-content:space-between}
-.dshbot-switch input{appearance:none;margin:0;padding:3px;background:#8886;border-radius:20px;width:34px;cursor:pointer}
-.dshbot-switch input:before{content:"";display:block;background:white;border-radius:50%;width:14px;height:14px}
-.dshbot-switch input:checked{background:#4378f3}
-.dshbot-switch input:checked:before{transform:translateX(14px)}
+.dshbot-switch input{appearance:none;margin:0;padding:3px;background:color-mix(in oklab,currentColor 20%,transparent);border-radius:9999px;width:36px;cursor:pointer;transition:background-color 140ms}
+.dshbot-switch input:before{content:"";display:block;background:var(--dot-surface,#fff);border-radius:50%;width:14px;height:14px;transition:transform 140ms}
+.dshbot-switch input:checked{background:var(--dot-cta-bg,#141416)}
+.dshbot-switch input:checked:before{transform:translateX(16px);background:var(--dot-cta-ink,#fff)}
+.dshbot-schedule-fold{border:1px solid var(--dot-line);border-radius:12px;background:var(--dot-elevated);padding:0;margin:0}
+.dshbot-schedule-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;cursor:pointer;list-style:none;font-size:13px}
+.dshbot-schedule-fold>summary strong{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dshbot-schedule-fold>summary span{flex:none;font-size:11.5px}
+.dshbot-schedule-fold>.dshbot-schedule{border:0;border-top:1px solid var(--dot-line);border-radius:0;background:transparent}
+.dshbot-day.dshbot-day-on{background:var(--dot-cta-bg);color:var(--dot-cta-ink)}
 .dshbot-config textarea,.dshbot-config input[type=time]{font:inherit;resize:vertical;background:light-dark(#f5f5f7,#29292c);border:0;border-radius:10px;padding:10px;color:inherit}
 .dshbot-config .dshbot-mail-grid input,.dshbot-config select{font:inherit;box-sizing:border-box;width:100%;min-width:0;background:light-dark(#f5f5f7,#29292c);border:0;border-radius:10px;padding:10px;color:inherit}
 .dshbot-config input[type=email],.dshbot-config input[type=password]{font:inherit;box-sizing:border-box;width:100%;background:light-dark(#f5f5f7,#29292c);border:0;border-radius:10px;padding:10px;color:inherit}
