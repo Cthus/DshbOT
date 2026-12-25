@@ -1,0 +1,68 @@
+[Unit]
+Description=DshbOT (Dot) standalone cloud service
+Documentation=file:/opt/dshbot/docs/ARCHITECTURE.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Dedicated unprivileged account. Never run the service as root; it holds the
+# Dot mailbox credentials, API token and model key.
+User=dshbot
+Group=dshbot
+WorkingDirectory=/opt/dshbot
+
+# Fixed non-secret defaults. Time zone controls schedule/email/presence clocks.
+Environment=NODE_ENV=production
+Environment=TZ=Asia/Hong_Kong
+Environment=DSHBOT_BIND=127.0.0.1
+Environment=DSHBOT_PORT=13080
+Environment=DSHBOT_DATA_DIR=/var/lib/dshbot
+
+# Secrets and per-deployment settings live in a root-owned 0640 file
+# (root:dshbot; systemd reads it as root, and the dshbot group can source it for
+# verify-cloud.mjs). Keep other users out:
+#   DSHBOT_API_TOKEN=...          (fixed; must match DSHBOT_CLOUD_TOKEN in DSH)
+#   DSHBOT_LLM_API_KEY=...
+#   DSHBOT_LLM_BASE_URL=...       (optional, default DeepSeek)
+#   DSHBOT_LLM_MODEL=...          (optional)
+#   DSHBOT_BROWSER_URL=...        (optional remote browser)
+#   DSHBOT_BROWSER_KEY=...        (optional remote browser device key)
+#   DSHBOT_BROWSER_ADMIN_KEY=...
+#   DSHBOT_BROWSER_DOT_ID=...
+# The leading "-" keeps the unit startable (and diagnosable via /state) while
+# the file is missing; main.js still refuses to start without the required
+# token/model key and reports which variables are missing.
+EnvironmentFile=-/etc/dshbot/dshbot.env
+
+# Replace any old DSH-hosted service: start the standalone Dot service directly.
+# main.js validates the fixed token/model credential, never prints secrets, and
+# handles SIGTERM/SIGINT with a bounded graceful stop.
+ExecStart=/usr/bin/node /opt/dshbot/cloud/service/main.js
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=25
+KillSignal=SIGTERM
+
+# Persistent data root: state.json, sessions/, browsers/, schedule-import.json.
+# systemd creates /var/lib/dshbot owned by dshbot with mode 0700.
+StateDirectory=dshbot
+StateDirectoryMode=0700
+UMask=0077
+
+# Hardening. /opt/dshbot and /etc/dshbot remain readable; only the data root is
+# writable. Chromium (when using the local browser pool) keeps its profile under
+# DSHBOT_DATA_DIR/browsers and its temporary files in the private /tmp.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/dshbot
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=dshbot
+
+[Install]
+WantedBy=multi-user.target
