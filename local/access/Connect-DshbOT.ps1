@@ -1,11 +1,14 @@
 param(
-    [string]$Server = 'your-ssh-host',
+    [string]$Server = $env:DSHBOT_SSH_HOST,
     [int]$LocalPort = 13080,
     [int]$RemotePort = 13080,
     [string]$DshUrl = '',
     [switch]$Check
 )
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($Server)) {
+    throw 'Pass -Server <ssh-config-alias> or set the DSHBOT_SSH_HOST environment variable.'
+}
 if ($Server -notmatch '^[A-Za-z0-9][a-zA-Z0-9_.-]*$') { throw 'Use an SSH config host alias.' }
 if ($LocalPort -lt 1 -or $LocalPort -gt 65535 -or $RemotePort -lt 1 -or $RemotePort -gt 65535) {
     throw 'LocalPort and RemotePort must be between 1 and 65535.'

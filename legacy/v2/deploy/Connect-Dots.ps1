@@ -1,8 +1,11 @@
 param(
-    [string]$Server = 'your-ssh-host',
+    [string]$Server = $env:DOTS_SSH_HOST,
     [switch]$Check
 )
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($Server)) {
+    throw 'Pass -Server <ssh-config-alias> or set the DOTS_SSH_HOST environment variable.'
+}
 if ($Server -notmatch '^[A-Za-z0-9][a-zA-Z0-9_.-]*$') { throw 'Use an SSH config host alias.' }
 $ssh = (Get-Command ssh.exe -CommandType Application).Source
 $options = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=12', '-o', 'StrictHostKeyChecking=yes')

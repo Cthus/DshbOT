@@ -1,3 +1,30 @@
+# Dependencies
 node_modules/
+
+# Temporary and runtime data
 .tmp/
 cloud/dshbot-server/data/
+*.log
+
+# Local tooling and exported conversations
+.workbuddy-ai/
+conversation-data.json
+
+# Secrets and local environment files
+.env
+.env.*
+*.env
+!*.env.example
+bridge.json
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# OS metadata
+.DS_Store
+Thumbs.db
