@@ -1,5 +1,6 @@
 import React from 'react'
 import { api } from '../api.js'
+import { ErrorBanner } from './ErrorBanner.js'
 
 const h = React.createElement
 
@@ -10,7 +11,7 @@ export function MailboxPanel({ onClose }) {
   const [subject, setSubject] = React.useState('')
   const [text, setText] = React.useState('')
   const [note, setNote] = React.useState('')
-  const [error, setError] = React.useState('')
+  const [error, setError] = React.useState(null)
   const [busy, setBusy] = React.useState(false)
 
   const refresh = React.useCallback(async () => {
@@ -18,9 +19,9 @@ export function MailboxPanel({ onClose }) {
       const { data } = await api('/mailbox')
       setMailbox(data.mailbox || null)
       setItems(data.messages || [])
-      setError('')
+      setError(null)
     } catch (err) {
-      setError(err.message)
+      setError(err)
     }
   }, [])
 
@@ -29,13 +30,13 @@ export function MailboxPanel({ onClose }) {
   const send = async (e) => {
     e.preventDefault()
     if (!to.trim() || !text.trim() || busy) return
-    setBusy(true); setError(''); setNote('')
+    setBusy(true); setError(null); setNote('')
     try {
       await api('/mailbox/send', { method: 'POST', body: { to: to.trim(), subject: subject.trim(), text: text.trim() } })
       setNote('已发送'); setSubject(''); setText('')
       await refresh()
     } catch (err) {
-      setError(err.message)
+      setError(err)
     } finally {
       setBusy(false)
     }
@@ -49,7 +50,7 @@ export function MailboxPanel({ onClose }) {
     h('div', { className: 'v4-run-detail' },
       mailbox && h('div', { className: 'v4-muted' },
         mailbox.enabled ? `模式：${mailbox.mode} · ${mailbox.address || '未设置地址'}` : '邮箱尚未启用'),
-      error && h('div', { className: 'v4-error' }, error),
+      error && h(ErrorBanner, { error, fallbackLayer: 'mailbox', compact: true, onDismiss: () => setError(null) }),
       note && h('div', { className: 'v4-muted' }, note),
       h('form', { className: 'v4-form-stack', onSubmit: send },
         h('input', { value: to, placeholder: '收件人邮箱', onChange: (e) => setTo(e.target.value) }),

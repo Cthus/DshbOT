@@ -8,12 +8,15 @@ import {
   ProtocolError,
 } from '@dshbot/protocol'
 
-export function sendJson(res: ServerResponse, status: number, payload: unknown): void {
+export const HEADER_REQUEST_ID = 'x-dshbot-request-id'
+
+export function sendJson(res: ServerResponse, status: number, payload: unknown, requestId?: string): void {
   const body = JSON.stringify(payload)
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     [HEADER_API_VERSION]: API_VERSION,
+    ...(requestId ? { [HEADER_REQUEST_ID]: requestId } : {}),
     'content-length': Buffer.byteLength(body),
   })
   res.end(body)
@@ -35,7 +38,11 @@ export async function readJson(req: IncomingMessage, maxBytes = LIMITS.MAX_MESSA
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array)
     total += buf.length
     if (total > maxBytes) {
-      throw new ProtocolError(ERROR_CODES.PAYLOAD_TOO_LARGE, '请求体超过大小限制', 413)
+      throw new ProtocolError(ERROR_CODES.PAYLOAD_TOO_LARGE, '请求体超过大小限制', 413, {
+        layer: 'server',
+        hint: '请减少上传图片数量或压缩图片大小后重试',
+        details: { maxBytes, receivedBytes: total },
+      })
     }
     chunks.push(buf)
   }
@@ -44,7 +51,10 @@ export async function readJson(req: IncomingMessage, maxBytes = LIMITS.MAX_MESSA
   try {
     return JSON.parse(raw) as Record<string, unknown>
   } catch {
-    throw new ProtocolError(ERROR_CODES.BAD_REQUEST, 'JSON 格式无效', 400)
+    throw new ProtocolError(ERROR_CODES.BAD_REQUEST, 'JSON 格式无效', 400, {
+      layer: 'server',
+      hint: '请求体不是合法 JSON',
+    })
   }
 }
 

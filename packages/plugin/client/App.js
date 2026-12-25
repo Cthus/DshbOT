@@ -7,6 +7,7 @@ import { RunDrawer } from './components/RunDrawer.js'
 import { MailboxPanel } from './components/MailboxPanel.js'
 import { BrowserPanel } from './components/BrowserPanel.js'
 import { SettingsModal } from './components/SettingsModal.js'
+import { ErrorBanner } from './components/ErrorBanner.js'
 
 const h = React.createElement
 
@@ -27,7 +28,7 @@ export function App({ markdownRenderer, labels }) {
   const [sending, setSending] = React.useState(false)
   const [sidePanel, setSidePanel] = React.useState('')
   const [settingsOpen, setSettingsOpen] = React.useState(false)
-  const [error, setError] = React.useState('')
+  const [error, setError] = React.useState(null)
   const [connected, setConnected] = React.useState(false)
   const threadRef = React.useRef(null)
 
@@ -56,9 +57,9 @@ export function App({ markdownRenderer, labels }) {
       setMemories(memData.memories || [])
       setSchedules(schData.schedules || [])
       await loadMessages('all')
-      setError('')
+      setError(null)
     } catch (err) {
-      setError(err.message)
+      setError(err)
     }
   }, [loadMessages])
 
@@ -103,13 +104,13 @@ export function App({ markdownRenderer, labels }) {
   const changeFilter = async (next) => {
     setTopicFilter(next)
     setTargetTopicId(next === 'all' ? null : next)
-    await loadMessages(next).catch((err) => setError(err.message))
+    await loadMessages(next).catch((err) => setError(err))
   }
 
   const send = async () => {
     if (!draft.trim() || sending || running) return
     setSending(true)
-    setError('')
+    setError(null)
     try {
       await api('/messages', {
         method: 'POST',
@@ -122,14 +123,14 @@ export function App({ markdownRenderer, labels }) {
       setDraft('')
       setReplyTo(null)
     } catch (err) {
-      setError(err.message)
+      setError(err)
     } finally {
       setSending(false)
     }
   }
 
   const stop = async () => {
-    await api('/stop', { method: 'POST' }).catch((err) => setError(err.message))
+    await api('/stop', { method: 'POST' }).catch((err) => setError(err))
   }
 
   const loadOlder = async () => {
@@ -166,7 +167,8 @@ export function App({ markdownRenderer, labels }) {
           h('button', { type: 'button', className: 'v4-ghost-btn', onClick: () => setSidePanel((p) => p === 'mail' ? '' : 'mail') }, '邮箱'),
           h('button', { type: 'button', className: 'v4-ghost-btn', onClick: () => setSidePanel((p) => p === 'browser' ? '' : 'browser') }, '浏览器'),
           h('button', { type: 'button', className: 'v4-ghost-btn', onClick: () => setSettingsOpen(true) }, '设置'))),
-      error && h('div', { className: 'v4-error-banner', role: 'alert' }, error),
+      error && h('div', { className: 'v4-err-wrap' },
+        h(ErrorBanner, { error, onDismiss: () => setError(null) })),
       h('div', { className: 'v4-thread', ref: threadRef, role: 'log' },
         h('div', { className: 'v4-thread-inner' },
           hasMore && h('button', { type: 'button', className: 'v4-ghost-btn v4-center', onClick: () => void loadOlder() }, '加载更早的消息'),

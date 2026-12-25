@@ -1,6 +1,7 @@
 /**
  * OpenAI-compatible chat completions client with streaming and tool calls.
  */
+import { ERROR_CODES, ProtocolError, redactSecrets } from '@dshbot/protocol'
 
 export interface ToolCallFunction {
   name: string
@@ -70,7 +71,16 @@ export function createLlmClient({
     onDelta?: (delta: string) => void
   }): Promise<LlmChatResult> {
     if (!apiKey) {
-      throw new Error('缺少模型 API Key（请配置 DSHBOT_LLM_API_KEY 或 DEEPSEEK_API_KEY）')
+      throw new ProtocolError(
+        ERROR_CODES.LLM_NOT_CONFIGURED,
+        '缺少模型 API Key',
+        503,
+        {
+          layer: 'llm',
+          hint: '请在云端环境文件 (/etc/dshbot/dshbot-v4.env) 中配置 DSHBOT_LLM_API_KEY 或 DEEPSEEK_API_KEY 后重启服务',
+          details: { endpoint, model },
+        },
+      )
     }
     const stream = typeof onDelta === 'function'
     const payload = {
@@ -79,18 +89,49 @@ export function createLlmClient({
       ...(tools.length > 0 ? { tools, tool_choice: 'auto' } : {}),
       stream,
     }
-    const res = await fetchImpl(endpoint, {
-      method: 'POST',
-      signal,
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(payload),
-    })
+    let res: Response
+    try {
+      res = await fetchImpl(endpoint, {
+        method: 'POST',
+        signal,
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(payload),
+      })
+    } catch (err) {
+      const e = err as Error
+      if (e?.name === 'AbortError') throw err
+      throw new ProtocolError(
+        ERROR_CODES.LLM_REQUEST_FAILED,
+        `无法连接模型服务：${redactSecrets(e?.message ?? err)}`,
+        502,
+        {
+          layer: 'llm',
+          hint: '请检查云端服务器到模型 API 的网络连通性及 DSHBOT_LLM_BASE_URL 配置',
+          details: { endpoint, model, cause: e?.name || 'Error' },
+        },
+      )
+    }
     if (!res.ok) {
-      const body = await res.text().catch(() => '')
-      throw new Error(`模型请求失败 HTTP ${res.status}: ${body.slice(0, 300)}`)
+      const body = redactSecrets(await res.text().catch(() => '')).slice(0, 300)
+      const isAuth = res.status === 401 || res.status === 403
+      const isRate = res.status === 429
+      throw new ProtocolError(
+        isAuth ? ERROR_CODES.LLM_AUTH_FAILED : isRate ? ERROR_CODES.LLM_RATE_LIMIT : ERROR_CODES.LLM_REQUEST_FAILED,
+        `模型请求失败（HTTP ${res.status}）${body ? `：${body}` : ''}`,
+        res.status,
+        {
+          layer: 'llm',
+          hint: isAuth
+            ? '模型 API Key 无效或已过期，请检查 DSHBOT_LLM_API_KEY'
+            : isRate
+              ? '模型接口触发限流或余额不足，请稍后重试或检查账户额度'
+              : '请检查 DSHBOT_LLM_MODEL 名称、请求参数或模型服务状态',
+          details: { endpoint, model, upstreamStatus: res.status },
+        },
+      )
     }
     if (!stream || !res.body) {
       const data = (await res.json()) as {

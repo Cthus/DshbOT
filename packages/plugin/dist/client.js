@@ -43,31 +43,99 @@ __export(entry_exports, {
   default: () => entry_default
 });
 module.exports = __toCommonJS(entry_exports);
-var import_react9 = __toESM(require("react"), 1);
+var import_react10 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // plugin/client/App.js
-var import_react8 = __toESM(require("react"), 1);
+var import_react9 = __toESM(require("react"), 1);
 
 // plugin/client/api.js
 var API_BASE = "/dshbot-api/v4";
+var ClientApiError = class extends Error {
+  constructor(envelope) {
+    super(envelope.error || "\u8BF7\u6C42\u5931\u8D25");
+    this.name = "ClientApiError";
+    this.code = envelope.code || "unknown_error";
+    this.layer = envelope.layer || "client";
+    this.status = envelope.status ?? 0;
+    this.hint = envelope.hint || "";
+    this.requestId = envelope.requestId || "";
+    this.timestamp = envelope.timestamp || Date.now();
+    this.details = envelope.details || null;
+    this.mismatch = Boolean(envelope.mismatch);
+  }
+  toEnvelope() {
+    return {
+      error: this.message,
+      code: this.code,
+      layer: this.layer,
+      status: this.status,
+      hint: this.hint,
+      requestId: this.requestId,
+      timestamp: this.timestamp,
+      details: this.details
+    };
+  }
+};
 async function api(path, { method = "GET", body, signal } = {}) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    method,
-    signal,
-    headers: body === void 0 ? void 0 : { "content-type": "application/json" },
-    body: body === void 0 ? void 0 : JSON.stringify(body)
-  });
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method,
+      signal,
+      headers: body === void 0 ? void 0 : { "content-type": "application/json" },
+      body: body === void 0 ? void 0 : JSON.stringify(body)
+    });
+  } catch (err) {
+    throw new ClientApiError({
+      error: `\u65E0\u6CD5\u8FDE\u63A5\u5230\u672C\u5730 DSH \u6865\u63A5\uFF08${err?.message || "\u7F51\u7EDC\u9519\u8BEF"}\uFF09`,
+      code: "client_network_error",
+      layer: "client",
+      status: 0,
+      hint: "\u8BF7\u786E\u8BA4\u672C\u5730 DSH \u670D\u52A1\u6B63\u5728\u8FD0\u884C\u3001\u9875\u9762\u672A\u65AD\u7F51\uFF0C\u7136\u540E\u5237\u65B0\u9875\u9762\u91CD\u8BD5",
+      timestamp: Date.now(),
+      details: { method, path, errorName: err?.name || "Error" }
+    });
+  }
   const mismatch = res.headers.get("x-dshbot-version-mismatch") === "1";
+  const headerReqId = res.headers.get("x-dshbot-request-id") || "";
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw Object.assign(new Error(data.error || `HTTP ${res.status}`), {
-      status: res.status,
-      code: data.code,
-      mismatch
+    const inferredLayer = data.layer || (res.status >= 502 && res.status <= 504 ? "bridge" : "server");
+    throw new ClientApiError({
+      error: data.error || `HTTP ${res.status}`,
+      code: data.code || `http_${res.status}`,
+      layer: inferredLayer,
+      status: data.status || res.status,
+      hint: data.hint || (mismatch ? "\u524D\u540E\u7AEF\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u786E\u8BA4\u672C\u5730\u63D2\u4EF6\u548C\u4E91\u7AEF\u670D\u52A1\u5747\u4E3A v4" : ""),
+      requestId: data.requestId || headerReqId,
+      timestamp: data.timestamp || Date.now(),
+      mismatch,
+      details: {
+        method,
+        path,
+        ...data.details && typeof data.details === "object" ? data.details : {}
+      }
     });
   }
   return { data, mismatch };
+}
+function normalizeClientError(err, fallbackLayer = "client") {
+  if (!err) return null;
+  if (err instanceof ClientApiError) return err.toEnvelope();
+  if (typeof err === "string") {
+    return { error: err, code: "error", layer: fallbackLayer, status: 0, hint: "", requestId: "", timestamp: Date.now(), details: null };
+  }
+  return {
+    error: err.message || String(err),
+    code: err.code || "error",
+    layer: err.layer || fallbackLayer,
+    status: err.status || 0,
+    hint: err.hint || "",
+    requestId: err.requestId || "",
+    timestamp: err.timestamp || Date.now(),
+    details: err.details || null
+  };
 }
 function subscribeEvents(handlers, { onError, onOpen } = {}) {
   const es = new EventSource(`${API_BASE}/events`);
@@ -337,35 +405,111 @@ function RunDrawer({ runs, topics, onClose, markdownRenderer, labels }) {
 }
 
 // plugin/client/components/MailboxPanel.js
+var import_react6 = __toESM(require("react"), 1);
+
+// plugin/client/components/ErrorBanner.js
 var import_react5 = __toESM(require("react"), 1);
 var h5 = import_react5.default.createElement;
+var LAYER_LABELS = {
+  client: "\u524D\u7AEF\u9762\u677F",
+  bridge: "\u672C\u5730\u6865\u63A5",
+  server: "\u4E91\u7AEF\u670D\u52A1",
+  db: "\u6570\u636E\u5E93",
+  llm: "\u6A21\u578B\u63A5\u53E3",
+  tool: "\u5DE5\u5177\u8C03\u7528",
+  mailbox: "\u72EC\u7ACB\u90AE\u7BB1",
+  browser: "\u4E91\u6D4F\u89C8\u5668",
+  scheduler: "\u5B9A\u65F6\u8C03\u5EA6"
+};
+function ErrorBanner({ error, fallbackLayer = "client", onDismiss, compact = false }) {
+  const [expanded, setExpanded] = import_react5.default.useState(false);
+  const [copied, setCopied] = import_react5.default.useState(false);
+  const env = normalizeClientError(error, fallbackLayer);
+  if (!env) return null;
+  const layerLabel = LAYER_LABELS[env.layer] || env.layer || "\u672A\u77E5\u6A21\u5757";
+  const copyText = () => {
+    const payload = {
+      layer: env.layer,
+      layerLabel,
+      code: env.code,
+      status: env.status,
+      requestId: env.requestId || void 0,
+      message: env.error,
+      hint: env.hint || void 0,
+      time: new Date(env.timestamp).toISOString(),
+      details: env.details || void 0
+    };
+    const text = JSON.stringify(payload, null, 2);
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }).catch(() => {
+    });
+  };
+  return h5(
+    "div",
+    { className: `v4-err-card${compact ? " is-compact" : ""}`, role: "alert" },
+    h5(
+      "div",
+      { className: "v4-err-head" },
+      h5("span", { className: `v4-err-layer is-${env.layer}` }, layerLabel),
+      h5("span", { className: "v4-err-code" }, `${env.code}${env.status ? ` \xB7 HTTP ${env.status}` : ""}`),
+      env.requestId && h5("span", { className: "v4-err-reqid" }, env.requestId),
+      h5("span", { className: "v4-err-spacer" }),
+      h5(
+        "button",
+        { type: "button", className: "v4-err-action", onClick: () => setExpanded((v) => !v) },
+        expanded ? "\u6536\u8D77" : "\u8BE6\u60C5"
+      ),
+      h5(
+        "button",
+        { type: "button", className: "v4-err-action", onClick: copyText },
+        copied ? "\u5DF2\u590D\u5236" : "\u590D\u5236\u8BCA\u65AD"
+      ),
+      onDismiss && h5("button", { type: "button", className: "v4-err-close", "aria-label": "\u5173\u95ED\u63D0\u793A", onClick: onDismiss }, "\xD7")
+    ),
+    h5("div", { className: "v4-err-msg" }, env.error),
+    env.hint && h5("div", { className: "v4-err-hint" }, `\u6392\u67E5\u5EFA\u8BAE\uFF1A${env.hint}`),
+    expanded && h5("pre", { className: "v4-err-details" }, JSON.stringify({
+      layer: `${layerLabel} (${env.layer})`,
+      code: env.code,
+      status: env.status,
+      requestId: env.requestId || "\u65E0",
+      time: new Date(env.timestamp).toLocaleString("zh-CN"),
+      ...env.details ? { details: env.details } : {}
+    }, null, 2))
+  );
+}
+
+// plugin/client/components/MailboxPanel.js
+var h6 = import_react6.default.createElement;
 function MailboxPanel({ onClose }) {
-  const [mailbox, setMailbox] = import_react5.default.useState(null);
-  const [items, setItems] = import_react5.default.useState([]);
-  const [to, setTo] = import_react5.default.useState("");
-  const [subject, setSubject] = import_react5.default.useState("");
-  const [text, setText] = import_react5.default.useState("");
-  const [note, setNote] = import_react5.default.useState("");
-  const [error, setError] = import_react5.default.useState("");
-  const [busy, setBusy] = import_react5.default.useState(false);
-  const refresh = import_react5.default.useCallback(async () => {
+  const [mailbox, setMailbox] = import_react6.default.useState(null);
+  const [items, setItems] = import_react6.default.useState([]);
+  const [to, setTo] = import_react6.default.useState("");
+  const [subject, setSubject] = import_react6.default.useState("");
+  const [text, setText] = import_react6.default.useState("");
+  const [note, setNote] = import_react6.default.useState("");
+  const [error, setError] = import_react6.default.useState(null);
+  const [busy, setBusy] = import_react6.default.useState(false);
+  const refresh = import_react6.default.useCallback(async () => {
     try {
       const { data } = await api("/mailbox");
       setMailbox(data.mailbox || null);
       setItems(data.messages || []);
-      setError("");
+      setError(null);
     } catch (err) {
-      setError(err.message);
+      setError(err);
     }
   }, []);
-  import_react5.default.useEffect(() => {
+  import_react6.default.useEffect(() => {
     void refresh();
   }, [refresh]);
   const send = async (e) => {
     e.preventDefault();
     if (!to.trim() || !text.trim() || busy) return;
     setBusy(true);
-    setError("");
+    setError(null);
     setNote("");
     try {
       await api("/mailbox/send", { method: "POST", body: { to: to.trim(), subject: subject.trim(), text: text.trim() } });
@@ -374,55 +518,55 @@ function MailboxPanel({ onClose }) {
       setText("");
       await refresh();
     } catch (err) {
-      setError(err.message);
+      setError(err);
     } finally {
       setBusy(false);
     }
   };
-  return h5(
+  return h6(
     "aside",
     { className: "v4-drawer", "aria-label": "\u72EC\u7ACB\u90AE\u7BB1" },
-    h5(
+    h6(
       "div",
       { className: "v4-drawer-head" },
-      h5("strong", null, "\u72EC\u7ACB\u90AE\u7BB1"),
-      h5("button", { type: "button", className: "v4-ghost-btn", onClick: () => void refresh() }, "\u5237\u65B0"),
-      h5("button", { type: "button", className: "v4-icon-btn", "aria-label": "\u5173\u95ED", onClick: onClose }, "\xD7")
+      h6("strong", null, "\u72EC\u7ACB\u90AE\u7BB1"),
+      h6("button", { type: "button", className: "v4-ghost-btn", onClick: () => void refresh() }, "\u5237\u65B0"),
+      h6("button", { type: "button", className: "v4-icon-btn", "aria-label": "\u5173\u95ED", onClick: onClose }, "\xD7")
     ),
-    h5(
+    h6(
       "div",
       { className: "v4-run-detail" },
-      mailbox && h5(
+      mailbox && h6(
         "div",
         { className: "v4-muted" },
         mailbox.enabled ? `\u6A21\u5F0F\uFF1A${mailbox.mode} \xB7 ${mailbox.address || "\u672A\u8BBE\u7F6E\u5730\u5740"}` : "\u90AE\u7BB1\u5C1A\u672A\u542F\u7528"
       ),
-      error && h5("div", { className: "v4-error" }, error),
-      note && h5("div", { className: "v4-muted" }, note),
-      h5(
+      error && h6(ErrorBanner, { error, fallbackLayer: "mailbox", compact: true, onDismiss: () => setError(null) }),
+      note && h6("div", { className: "v4-muted" }, note),
+      h6(
         "form",
         { className: "v4-form-stack", onSubmit: send },
-        h5("input", { value: to, placeholder: "\u6536\u4EF6\u4EBA\u90AE\u7BB1", onChange: (e) => setTo(e.target.value) }),
-        h5("input", { value: subject, placeholder: "\u4E3B\u9898", onChange: (e) => setSubject(e.target.value) }),
-        h5("textarea", { value: text, rows: 3, placeholder: "\u6B63\u6587\u2026", onChange: (e) => setText(e.target.value) }),
-        h5("button", { type: "submit", className: "v4-primary-btn", disabled: busy || !to.trim() || !text.trim() }, "\u53D1\u9001")
+        h6("input", { value: to, placeholder: "\u6536\u4EF6\u4EBA\u90AE\u7BB1", onChange: (e) => setTo(e.target.value) }),
+        h6("input", { value: subject, placeholder: "\u4E3B\u9898", onChange: (e) => setSubject(e.target.value) }),
+        h6("textarea", { value: text, rows: 3, placeholder: "\u6B63\u6587\u2026", onChange: (e) => setText(e.target.value) }),
+        h6("button", { type: "submit", className: "v4-primary-btn", disabled: busy || !to.trim() || !text.trim() }, "\u53D1\u9001")
       ),
-      h5(
+      h6(
         "div",
         { className: "v4-run-sec" },
-        h5("h4", null, `\u6700\u8FD1\u8BB0\u5F55 (${items.length})`),
-        items.length === 0 && h5("p", { className: "v4-muted" }, "\u6682\u65E0\u90AE\u4EF6"),
-        items.map((m) => h5(
+        h6("h4", null, `\u6700\u8FD1\u8BB0\u5F55 (${items.length})`),
+        items.length === 0 && h6("p", { className: "v4-muted" }, "\u6682\u65E0\u90AE\u4EF6"),
+        items.map((m) => h6(
           "div",
           { key: m.id, className: "v4-run-card" },
-          h5(
+          h6(
             "div",
             { className: "v4-run-card-top" },
-            h5("span", { className: "v4-badge" }, m.direction === "in" ? "\u6536\u4FE1" : "\u53D1\u4FE1"),
-            h5("time", null, new Date(m.created_at).toLocaleString("zh-CN"))
+            h6("span", { className: "v4-badge" }, m.direction === "in" ? "\u6536\u4FE1" : "\u53D1\u4FE1"),
+            h6("time", null, new Date(m.created_at).toLocaleString("zh-CN"))
           ),
-          h5("div", { className: "v4-run-card-title" }, m.subject || "(\u65E0\u4E3B\u9898)"),
-          h5("div", { className: "v4-run-card-sub" }, `${m.from_addr} \u2192 ${m.to_addr}`)
+          h6("div", { className: "v4-run-card-title" }, m.subject || "(\u65E0\u4E3B\u9898)"),
+          h6("div", { className: "v4-run-card-sub" }, `${m.from_addr} \u2192 ${m.to_addr}`)
         ))
       )
     )
@@ -430,22 +574,22 @@ function MailboxPanel({ onClose }) {
 }
 
 // plugin/client/components/BrowserPanel.js
-var import_react6 = __toESM(require("react"), 1);
-var h6 = import_react6.default.createElement;
+var import_react7 = __toESM(require("react"), 1);
+var h7 = import_react7.default.createElement;
 function BrowserPanel({ onClose }) {
-  const [status, setStatus] = import_react6.default.useState(null);
-  const [note, setNote] = import_react6.default.useState("");
-  const [error, setError] = import_react6.default.useState("");
-  const refresh = import_react6.default.useCallback(async () => {
+  const [status, setStatus] = import_react7.default.useState(null);
+  const [note, setNote] = import_react7.default.useState("");
+  const [error, setError] = import_react7.default.useState(null);
+  const refresh = import_react7.default.useCallback(async () => {
     try {
       const { data } = await api("/browser/status");
       setStatus(data);
-      setError("");
+      setError(null);
     } catch (err) {
-      setError(err.message);
+      setError(err);
     }
   }, []);
-  import_react6.default.useEffect(() => {
+  import_react7.default.useEffect(() => {
     void refresh();
   }, [refresh]);
   const sleep = async () => {
@@ -454,102 +598,102 @@ function BrowserPanel({ onClose }) {
       setNote("\u5DF2\u8BF7\u6C42\u4F11\u7720\u8FDC\u7AEF\u6D4F\u89C8\u5668");
       await refresh();
     } catch (err) {
-      setError(err.message);
+      setError(err);
     }
   };
-  return h6(
+  return h7(
     "aside",
     { className: "v4-drawer", "aria-label": "\u4E91\u6D4F\u89C8\u5668" },
-    h6(
+    h7(
       "div",
       { className: "v4-drawer-head" },
-      h6("strong", null, "\u4E91\u6D4F\u89C8\u5668"),
-      h6("button", { type: "button", className: "v4-ghost-btn", onClick: () => void refresh() }, "\u5237\u65B0"),
-      h6("button", { type: "button", className: "v4-icon-btn", "aria-label": "\u5173\u95ED", onClick: onClose }, "\xD7")
+      h7("strong", null, "\u4E91\u6D4F\u89C8\u5668"),
+      h7("button", { type: "button", className: "v4-ghost-btn", onClick: () => void refresh() }, "\u5237\u65B0"),
+      h7("button", { type: "button", className: "v4-icon-btn", "aria-label": "\u5173\u95ED", onClick: onClose }, "\xD7")
     ),
-    h6(
+    h7(
       "div",
       { className: "v4-run-detail" },
-      error && h6("div", { className: "v4-error" }, error),
-      note && h6("div", { className: "v4-muted" }, note),
-      !status && !error && h6("p", { className: "v4-muted" }, "\u6B63\u5728\u68C0\u67E5\u6D4F\u89C8\u5668\u72B6\u6001\u2026"),
-      status && h6(
+      error && h7(ErrorBanner, { error, fallbackLayer: "browser", compact: true, onDismiss: () => setError(null) }),
+      note && h7("div", { className: "v4-muted" }, note),
+      !status && !error && h7("p", { className: "v4-muted" }, "\u6B63\u5728\u68C0\u67E5\u6D4F\u89C8\u5668\u72B6\u6001\u2026"),
+      status && h7(
         "div",
         { className: "v4-form-stack" },
-        h6("div", { className: "v4-list-row" }, h6("span", null, "\u4F20\u8F93\u6A21\u5F0F"), h6("strong", null, status.transport)),
-        h6("div", { className: "v4-list-row" }, h6("span", null, "\u5DF2\u914D\u7F6E\u8FDC\u7AEF"), h6("strong", null, status.remoteConfigured ? "\u662F" : "\u5426")),
-        status.remoteConfigured && h6(
+        h7("div", { className: "v4-list-row" }, h7("span", null, "\u4F20\u8F93\u6A21\u5F0F"), h7("strong", null, status.transport)),
+        h7("div", { className: "v4-list-row" }, h7("span", null, "\u5DF2\u914D\u7F6E\u8FDC\u7AEF"), h7("strong", null, status.remoteConfigured ? "\u662F" : "\u5426")),
+        status.remoteConfigured && h7(
           "div",
           { className: "v4-list-row" },
-          h6("span", null, "\u8FDC\u7AEF\u5065\u5EB7"),
-          h6("strong", null, status.remoteHealthy === null ? "\u672A\u77E5" : status.remoteHealthy ? "\u6B63\u5E38" : "\u4E0D\u53EF\u8FBE")
+          h7("span", null, "\u8FDC\u7AEF\u5065\u5EB7"),
+          h7("strong", null, status.remoteHealthy === null ? "\u672A\u77E5" : status.remoteHealthy ? "\u6B63\u5E38" : "\u4E0D\u53EF\u8FBE")
         ),
-        status.remoteConfigured && h6("button", { type: "button", className: "v4-ghost-btn", onClick: () => void sleep() }, "\u4F11\u7720\u6D4F\u89C8\u5668"),
-        !status.enabled && h6("p", { className: "v4-muted" }, "\u5728\u8BBE\u7F6E\u4E2D\u5F00\u542F\u4E91\u6D4F\u89C8\u5668\u5E76\u914D\u7F6E DSHBOT_BROWSER_URL / DSHBOT_BROWSER_STREAM=1 \u540E\u53EF\u542F\u7528 ws-v2 \u5B9E\u65F6\u753B\u9762\u3002")
+        status.remoteConfigured && h7("button", { type: "button", className: "v4-ghost-btn", onClick: () => void sleep() }, "\u4F11\u7720\u6D4F\u89C8\u5668"),
+        !status.enabled && h7("p", { className: "v4-muted" }, "\u5728\u8BBE\u7F6E\u4E2D\u5F00\u542F\u4E91\u6D4F\u89C8\u5668\u5E76\u914D\u7F6E DSHBOT_BROWSER_URL / DSHBOT_BROWSER_STREAM=1 \u540E\u53EF\u542F\u7528 ws-v2 \u5B9E\u65F6\u753B\u9762\u3002")
       )
     )
   );
 }
 
 // plugin/client/components/SettingsModal.js
-var import_react7 = __toESM(require("react"), 1);
-var h7 = import_react7.default.createElement;
+var import_react8 = __toESM(require("react"), 1);
+var h8 = import_react8.default.createElement;
 function SettingsModal({ dot, memories, schedules, topics, onSaveDot, onAddMemory, onDeleteMemory, onAddSchedule, onDeleteSchedule, onClose }) {
-  const [tab, setTab] = import_react7.default.useState("profile");
-  const [name, setName] = import_react7.default.useState(dot?.name || "Dot");
-  const [memText, setMemText] = import_react7.default.useState("");
-  const [schName, setSchName] = import_react7.default.useState("");
-  const [schTime, setSchTime] = import_react7.default.useState("09:00");
-  const [schPrompt, setSchPrompt] = import_react7.default.useState("");
-  return h7(
+  const [tab, setTab] = import_react8.default.useState("profile");
+  const [name, setName] = import_react8.default.useState(dot?.name || "Dot");
+  const [memText, setMemText] = import_react8.default.useState("");
+  const [schName, setSchName] = import_react8.default.useState("");
+  const [schTime, setSchTime] = import_react8.default.useState("09:00");
+  const [schPrompt, setSchPrompt] = import_react8.default.useState("");
+  return h8(
     "div",
     { className: "v4-scrim", onClick: (e) => e.target === e.currentTarget && onClose() },
-    h7(
+    h8(
       "div",
       { className: "v4-modal", role: "dialog", "aria-label": "DshbOT \u8BBE\u7F6E" },
-      h7(
+      h8(
         "div",
         { className: "v4-modal-head" },
-        h7("strong", null, "Dot \u8BBE\u7F6E"),
-        h7("button", { type: "button", className: "v4-icon-btn", onClick: onClose }, "\xD7")
+        h8("strong", null, "Dot \u8BBE\u7F6E"),
+        h8("button", { type: "button", className: "v4-icon-btn", onClick: onClose }, "\xD7")
       ),
-      h7(
+      h8(
         "div",
         { className: "v4-tabs" },
-        [["profile", "\u8D44\u6599"], ["memories", `\u8BB0\u5FC6 (${memories.length})`], ["schedules", `\u5B9A\u65F6 (${schedules.length})`]].map(([id, label]) => h7("button", {
+        [["profile", "\u8D44\u6599"], ["memories", `\u8BB0\u5FC6 (${memories.length})`], ["schedules", `\u5B9A\u65F6 (${schedules.length})`]].map(([id, label]) => h8("button", {
           key: id,
           type: "button",
           className: `v4-tab${tab === id ? " is-on" : ""}`,
           onClick: () => setTab(id)
         }, label))
       ),
-      h7(
+      h8(
         "div",
         { className: "v4-modal-body" },
-        tab === "profile" && h7(
+        tab === "profile" && h8(
           "div",
           { className: "v4-form-stack" },
-          h7(
+          h8(
             "label",
             null,
             "\u540D\u5B57",
-            h7("input", { value: name, maxLength: 40, onChange: (e) => setName(e.target.value) })
+            h8("input", { value: name, maxLength: 40, onChange: (e) => setName(e.target.value) })
           ),
-          h7("div", { className: "v4-muted" }, `\u5F53\u524D\u8BDD\u9898\u6570\uFF1A${topics.length}`),
-          h7("button", {
+          h8("div", { className: "v4-muted" }, `\u5F53\u524D\u8BDD\u9898\u6570\uFF1A${topics.length}`),
+          h8("button", {
             type: "button",
             className: "v4-primary-btn",
             onClick: () => onSaveDot({ name: name.trim() || "Dot" })
           }, "\u4FDD\u5B58")
         ),
-        tab === "memories" && h7(
+        tab === "memories" && h8(
           "div",
           { className: "v4-form-stack" },
-          h7(
+          h8(
             "div",
             { className: "v4-inline-row" },
-            h7("input", { value: memText, placeholder: "\u6DFB\u52A0\u4E00\u6761\u957F\u671F\u8BB0\u5FC6\u2026", onChange: (e) => setMemText(e.target.value) }),
-            h7("button", {
+            h8("input", { value: memText, placeholder: "\u6DFB\u52A0\u4E00\u6761\u957F\u671F\u8BB0\u5FC6\u2026", onChange: (e) => setMemText(e.target.value) }),
+            h8("button", {
               type: "button",
               className: "v4-primary-btn",
               disabled: !memText.trim(),
@@ -559,20 +703,20 @@ function SettingsModal({ dot, memories, schedules, topics, onSaveDot, onAddMemor
               }
             }, "\u6DFB\u52A0")
           ),
-          memories.map((m) => h7(
+          memories.map((m) => h8(
             "div",
             { key: m.id, className: "v4-list-row" },
-            h7("span", null, m.content),
-            h7("button", { type: "button", className: "v4-ghost-btn", onClick: () => onDeleteMemory(m.id) }, "\u5220\u9664")
+            h8("span", null, m.content),
+            h8("button", { type: "button", className: "v4-ghost-btn", onClick: () => onDeleteMemory(m.id) }, "\u5220\u9664")
           ))
         ),
-        tab === "schedules" && h7(
+        tab === "schedules" && h8(
           "div",
           { className: "v4-form-stack" },
-          h7("input", { value: schName, placeholder: "\u4EFB\u52A1\u540D\uFF08\u53EF\u9009\uFF09", onChange: (e) => setSchName(e.target.value) }),
-          h7("input", { value: schTime, placeholder: "HH:MM", onChange: (e) => setSchTime(e.target.value) }),
-          h7("textarea", { value: schPrompt, rows: 3, placeholder: "\u5230\u70B9\u8981\u6267\u884C\u7684\u4EFB\u52A1\u2026", onChange: (e) => setSchPrompt(e.target.value) }),
-          h7("button", {
+          h8("input", { value: schName, placeholder: "\u4EFB\u52A1\u540D\uFF08\u53EF\u9009\uFF09", onChange: (e) => setSchName(e.target.value) }),
+          h8("input", { value: schTime, placeholder: "HH:MM", onChange: (e) => setSchTime(e.target.value) }),
+          h8("textarea", { value: schPrompt, rows: 3, placeholder: "\u5230\u70B9\u8981\u6267\u884C\u7684\u4EFB\u52A1\u2026", onChange: (e) => setSchPrompt(e.target.value) }),
+          h8("button", {
             type: "button",
             className: "v4-primary-btn",
             disabled: !schPrompt.trim(),
@@ -582,11 +726,11 @@ function SettingsModal({ dot, memories, schedules, topics, onSaveDot, onAddMemor
               setSchPrompt("");
             }
           }, "\u6DFB\u52A0\u5B9A\u65F6\u4EFB\u52A1"),
-          schedules.map((s) => h7(
+          schedules.map((s) => h8(
             "div",
             { key: s.id, className: "v4-list-row" },
-            h7("span", null, `${s.timeHhmm} \xB7 ${s.name || s.prompt.slice(0, 24)}`),
-            h7("button", { type: "button", className: "v4-ghost-btn", onClick: () => onDeleteSchedule(s.id) }, "\u5220\u9664")
+            h8("span", null, `${s.timeHhmm} \xB7 ${s.name || s.prompt.slice(0, 24)}`),
+            h8("button", { type: "button", className: "v4-ghost-btn", onClick: () => onDeleteSchedule(s.id) }, "\u5220\u9664")
           ))
         )
       )
@@ -595,36 +739,36 @@ function SettingsModal({ dot, memories, schedules, topics, onSaveDot, onAddMemor
 }
 
 // plugin/client/App.js
-var h8 = import_react8.default.createElement;
+var h9 = import_react9.default.createElement;
 function App({ markdownRenderer, labels }) {
-  const [dot, setDot] = import_react8.default.useState({ id: "dot-primary", name: "Dot" });
-  const [topics, setTopics] = import_react8.default.useState([]);
-  const [topicFilter, setTopicFilter] = import_react8.default.useState("all");
-  const [messages, setMessages] = import_react8.default.useState([]);
-  const [hasMore, setHasMore] = import_react8.default.useState(false);
-  const [runs, setRuns] = import_react8.default.useState([]);
-  const [memories, setMemories] = import_react8.default.useState([]);
-  const [schedules, setSchedules] = import_react8.default.useState([]);
-  const [running, setRunning] = import_react8.default.useState(false);
-  const [streamText, setStreamText] = import_react8.default.useState("");
-  const [draft, setDraft] = import_react8.default.useState("");
-  const [replyTo, setReplyTo] = import_react8.default.useState(null);
-  const [targetTopicId, setTargetTopicId] = import_react8.default.useState(null);
-  const [sending, setSending] = import_react8.default.useState(false);
-  const [sidePanel, setSidePanel] = import_react8.default.useState("");
-  const [settingsOpen, setSettingsOpen] = import_react8.default.useState(false);
-  const [error, setError] = import_react8.default.useState("");
-  const [connected, setConnected] = import_react8.default.useState(false);
-  const threadRef = import_react8.default.useRef(null);
-  const topicMap = import_react8.default.useMemo(() => new Map(topics.map((t) => [t.id, t.title])), [topics]);
-  const loadMessages = import_react8.default.useCallback(async (filter = topicFilter) => {
+  const [dot, setDot] = import_react9.default.useState({ id: "dot-primary", name: "Dot" });
+  const [topics, setTopics] = import_react9.default.useState([]);
+  const [topicFilter, setTopicFilter] = import_react9.default.useState("all");
+  const [messages, setMessages] = import_react9.default.useState([]);
+  const [hasMore, setHasMore] = import_react9.default.useState(false);
+  const [runs, setRuns] = import_react9.default.useState([]);
+  const [memories, setMemories] = import_react9.default.useState([]);
+  const [schedules, setSchedules] = import_react9.default.useState([]);
+  const [running, setRunning] = import_react9.default.useState(false);
+  const [streamText, setStreamText] = import_react9.default.useState("");
+  const [draft, setDraft] = import_react9.default.useState("");
+  const [replyTo, setReplyTo] = import_react9.default.useState(null);
+  const [targetTopicId, setTargetTopicId] = import_react9.default.useState(null);
+  const [sending, setSending] = import_react9.default.useState(false);
+  const [sidePanel, setSidePanel] = import_react9.default.useState("");
+  const [settingsOpen, setSettingsOpen] = import_react9.default.useState(false);
+  const [error, setError] = import_react9.default.useState(null);
+  const [connected, setConnected] = import_react9.default.useState(false);
+  const threadRef = import_react9.default.useRef(null);
+  const topicMap = import_react9.default.useMemo(() => new Map(topics.map((t) => [t.id, t.title])), [topics]);
+  const loadMessages = import_react9.default.useCallback(async (filter = topicFilter) => {
     const qs = filter && filter !== "all" ? `?topicId=${encodeURIComponent(filter)}` : "";
     const { data } = await api(`/messages${qs}`);
     setMessages(data.messages || []);
     setHasMore(Boolean(data.hasMore));
     setRunning(Boolean(data.running));
   }, [topicFilter]);
-  const loadBootstrap = import_react8.default.useCallback(async () => {
+  const loadBootstrap = import_react9.default.useCallback(async () => {
     try {
       const [{ data: state }, { data: runData }, { data: memData }, { data: schData }] = await Promise.all([
         api("/state"),
@@ -639,12 +783,12 @@ function App({ markdownRenderer, labels }) {
       setMemories(memData.memories || []);
       setSchedules(schData.schedules || []);
       await loadMessages("all");
-      setError("");
+      setError(null);
     } catch (err) {
-      setError(err.message);
+      setError(err);
     }
   }, [loadMessages]);
-  import_react8.default.useEffect(() => {
+  import_react9.default.useEffect(() => {
     void loadBootstrap();
     return subscribeEvents({
       hello: (p) => setRunning(Boolean(p.running)),
@@ -676,19 +820,19 @@ function App({ markdownRenderer, labels }) {
       onError: () => setConnected(false)
     });
   }, [loadBootstrap]);
-  import_react8.default.useEffect(() => {
+  import_react9.default.useEffect(() => {
     const el = threadRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, streamText]);
   const changeFilter = async (next) => {
     setTopicFilter(next);
     setTargetTopicId(next === "all" ? null : next);
-    await loadMessages(next).catch((err) => setError(err.message));
+    await loadMessages(next).catch((err) => setError(err));
   };
   const send = async () => {
     if (!draft.trim() || sending || running) return;
     setSending(true);
-    setError("");
+    setError(null);
     try {
       await api("/messages", {
         method: "POST",
@@ -701,13 +845,13 @@ function App({ markdownRenderer, labels }) {
       setDraft("");
       setReplyTo(null);
     } catch (err) {
-      setError(err.message);
+      setError(err);
     } finally {
       setSending(false);
     }
   };
   const stop = async () => {
-    await api("/stop", { method: "POST" }).catch((err) => setError(err.message));
+    await api("/stop", { method: "POST" }).catch((err) => setError(err));
   };
   const loadOlder = async () => {
     if (messages.length === 0) return;
@@ -722,22 +866,22 @@ function App({ markdownRenderer, labels }) {
     const el = document.getElementById(`v4-msg-${id}`);
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
-  return h8(
+  return h9(
     "div",
     { className: "v4-shell" },
-    h8(
+    h9(
       "main",
       { className: "v4-main" },
-      h8(
+      h9(
         "header",
         { className: "v4-head" },
-        h8(
+        h9(
           "div",
           { className: "v4-brand" },
-          h8("span", { className: `v4-dot${connected ? " is-live" : ""}` }),
-          h8("strong", null, dot.name)
+          h9("span", { className: `v4-dot${connected ? " is-live" : ""}` }),
+          h9("strong", null, dot.name)
         ),
-        h8(
+        h9(
           "select",
           {
             className: "v4-topic-select",
@@ -745,27 +889,31 @@ function App({ markdownRenderer, labels }) {
             "aria-label": "\u7B5B\u9009\u8BDD\u9898",
             onChange: (e) => void changeFilter(e.target.value)
           },
-          h8("option", { value: "all" }, "\u5168\u90E8\u5BF9\u8BDD"),
-          topics.map((t) => h8("option", { key: t.id, value: t.id }, t.title))
+          h9("option", { value: "all" }, "\u5168\u90E8\u5BF9\u8BDD"),
+          topics.map((t) => h9("option", { key: t.id, value: t.id }, t.title))
         ),
-        h8(
+        h9(
           "div",
           { className: "v4-head-actions" },
-          h8("button", { type: "button", className: "v4-ghost-btn", onClick: () => setSidePanel((p) => p === "runs" ? "" : "runs") }, "\u8FD0\u884C\u8BB0\u5F55"),
-          h8("button", { type: "button", className: "v4-ghost-btn", onClick: () => setSidePanel((p) => p === "mail" ? "" : "mail") }, "\u90AE\u7BB1"),
-          h8("button", { type: "button", className: "v4-ghost-btn", onClick: () => setSidePanel((p) => p === "browser" ? "" : "browser") }, "\u6D4F\u89C8\u5668"),
-          h8("button", { type: "button", className: "v4-ghost-btn", onClick: () => setSettingsOpen(true) }, "\u8BBE\u7F6E")
+          h9("button", { type: "button", className: "v4-ghost-btn", onClick: () => setSidePanel((p) => p === "runs" ? "" : "runs") }, "\u8FD0\u884C\u8BB0\u5F55"),
+          h9("button", { type: "button", className: "v4-ghost-btn", onClick: () => setSidePanel((p) => p === "mail" ? "" : "mail") }, "\u90AE\u7BB1"),
+          h9("button", { type: "button", className: "v4-ghost-btn", onClick: () => setSidePanel((p) => p === "browser" ? "" : "browser") }, "\u6D4F\u89C8\u5668"),
+          h9("button", { type: "button", className: "v4-ghost-btn", onClick: () => setSettingsOpen(true) }, "\u8BBE\u7F6E")
         )
       ),
-      error && h8("div", { className: "v4-error-banner", role: "alert" }, error),
-      h8(
+      error && h9(
+        "div",
+        { className: "v4-err-wrap" },
+        h9(ErrorBanner, { error, onDismiss: () => setError(null) })
+      ),
+      h9(
         "div",
         { className: "v4-thread", ref: threadRef, role: "log" },
-        h8(
+        h9(
           "div",
           { className: "v4-thread-inner" },
-          hasMore && h8("button", { type: "button", className: "v4-ghost-btn v4-center", onClick: () => void loadOlder() }, "\u52A0\u8F7D\u66F4\u65E9\u7684\u6D88\u606F"),
-          messages.map((msg) => h8(MessageItem, {
+          hasMore && h9("button", { type: "button", className: "v4-ghost-btn v4-center", onClick: () => void loadOlder() }, "\u52A0\u8F7D\u66F4\u65E9\u7684\u6D88\u606F"),
+          messages.map((msg) => h9(MessageItem, {
             key: msg.id,
             message: msg,
             topicTitle: topicFilter === "all" && msg.topicId ? topicMap.get(msg.topicId) : "",
@@ -778,14 +926,14 @@ function App({ markdownRenderer, labels }) {
             markdownRenderer,
             labels
           })),
-          running && h8(
+          running && h9(
             "div",
             { className: "v4-msg is-assistant v4-stream" },
-            streamText ? h8(SafeMarkdown, { text: streamText, renderer: markdownRenderer, labels }) : h8("span", { className: "v4-muted" }, "\u6B63\u5728\u601D\u8003\u2026")
+            streamText ? h9(SafeMarkdown, { text: streamText, renderer: markdownRenderer, labels }) : h9("span", { className: "v4-muted" }, "\u6B63\u5728\u601D\u8003\u2026")
           )
         )
       ),
-      h8(Composer, {
+      h9(Composer, {
         draft,
         onDraft: setDraft,
         replyTo,
@@ -799,16 +947,16 @@ function App({ markdownRenderer, labels }) {
         onStop: () => void stop()
       })
     ),
-    sidePanel === "runs" && h8(RunDrawer, {
+    sidePanel === "runs" && h9(RunDrawer, {
       runs,
       topics,
       onClose: () => setSidePanel(""),
       markdownRenderer,
       labels
     }),
-    sidePanel === "mail" && h8(MailboxPanel, { onClose: () => setSidePanel("") }),
-    sidePanel === "browser" && h8(BrowserPanel, { onClose: () => setSidePanel("") }),
-    settingsOpen && h8(SettingsModal, {
+    sidePanel === "mail" && h9(MailboxPanel, { onClose: () => setSidePanel("") }),
+    sidePanel === "browser" && h9(BrowserPanel, { onClose: () => setSidePanel("") }),
+    settingsOpen && h9(SettingsModal, {
       dot,
       memories,
       schedules,
@@ -827,10 +975,10 @@ function App({ markdownRenderer, labels }) {
 }
 
 // plugin/client/styles.css
-var styles_default = ".v4-shell{--bg:light-dark(#f8f8fa,#111113);--surface:light-dark(#fff,#1b1b1f);--soft:light-dark(#f1f2f5,#25252b);--line:light-dark(#e3e4e8,#32323a);--ink:light-dark(#18181b,#f4f4f6);--muted:light-dark(#6b7280,#9ca3af);--cta:light-dark(#18181b,#f4f4f6);--cta-ink:light-dark(#fff,#111113);display:flex;height:100%;min-height:0;background:var(--bg);color:var(--ink);font-size:14px}\n.v4-main{flex:1;min-width:0;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}\n.v4-head{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--surface)}\n.v4-brand{display:flex;align-items:center;gap:8px}\n.v4-dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}\n.v4-dot.is-live{background:#22c55e}\n.v4-topic-select{margin-left:auto;font:inherit;font-size:12.5px;padding:5px 10px;border-radius:9999px;border:1px solid var(--line);background:var(--surface);color:inherit}\n.v4-head-actions{display:flex;gap:6px}\n.v4-error-banner{margin:8px 16px 0;padding:8px 12px;border-radius:10px;background:color-mix(in oklab,#ef4444 12%,transparent);color:#ef4444;font-size:13px}\n.v4-thread{overflow-y:auto;padding:18px 0 12px;min-height:0}\n.v4-thread-inner{display:grid;gap:14px;width:min(calc(100% - 32px),780px);margin-inline:auto}\n.v4-center{justify-self:center}\n.v4-msg-row{display:flex;align-items:flex-end;gap:6px}\n.v4-msg-row.is-user{flex-direction:row-reverse}\n.v4-msg-col{display:flex;flex-direction:column;gap:4px;max-width:82%;min-width:0}\n.v4-msg-row.is-user .v4-msg-col{align-items:flex-end}\n.v4-topic-tag{border:1px solid var(--line);background:var(--soft);color:var(--muted);font:inherit;font-size:11px;padding:2px 8px;border-radius:9999px;cursor:pointer}\n.v4-msg{padding:11px 15px;border-radius:18px;background:var(--surface);border:1px solid var(--line);line-height:1.55;overflow-wrap:anywhere;max-width:100%;box-sizing:border-box}\n.v4-msg.is-user{background:var(--cta);color:var(--cta-ink);border-color:transparent;white-space:pre-wrap}\n.v4-msg.is-scheduled{border-left:3px solid #eab308;border-radius:8px;white-space:pre-wrap}\n.v4-msg pre{max-width:100%;overflow-x:auto}\n.v4-plain,.v4-md-fallback{white-space:pre-wrap;overflow-wrap:anywhere}\n.v4-quote{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;border:0;border-left:3px solid color-mix(in oklab,currentColor 35%,transparent);background:transparent;color:inherit;text-align:left;padding:2px 0 2px 8px;margin-bottom:6px;font:inherit;font-size:12px;opacity:.72;cursor:pointer;max-width:100%}\n.v4-expand-btn{margin-top:8px;border:1px solid var(--line);background:var(--soft);color:inherit;font:inherit;font-size:12px;padding:3px 10px;border-radius:9999px;cursor:pointer}\n.v4-reply-btn{border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px;padding:4px 6px;border-radius:6px;opacity:0;cursor:pointer}\n.v4-msg-row:hover .v4-reply-btn,.v4-reply-btn:focus-visible{opacity:.85}\n.v4-composer{display:flex;flex-direction:column;gap:8px;width:min(calc(100% - 32px),780px);margin:6px auto 16px;padding:8px 12px;border:1px solid var(--line);border-radius:9999px;background:var(--surface);box-sizing:border-box}\n.v4-composer.is-expanded{border-radius:20px}\n.v4-composer-row{display:flex;align-items:flex-end;gap:8px;min-width:0}\n.v4-reply-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 10px;border-radius:12px;background:var(--soft);font-size:12px;min-width:0}\n.v4-reply-text{display:flex;gap:6px;flex:1 1 160px;min-width:0;overflow:hidden;white-space:nowrap}\n.v4-reply-text span{overflow:hidden;text-overflow:ellipsis;opacity:.75}\n.v4-reply-topic{font:inherit;border:1px solid var(--line);border-radius:8px;padding:2px 6px;background:var(--surface);color:inherit}\n.v4-input{flex:1;min-width:0;border:0;outline:none;resize:none;background:transparent;color:inherit;font:inherit;line-height:1.5;max-height:160px}\n.v4-send-btn,.v4-primary-btn{border:0;border-radius:9999px;padding:6px 14px;background:var(--cta);color:var(--cta-ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.v4-send-btn:disabled,.v4-primary-btn:disabled{opacity:.35;cursor:default}\n.v4-stop-btn,.v4-ghost-btn{border:1px solid var(--line);border-radius:9999px;padding:5px 12px;background:transparent;color:inherit;font:inherit;font-size:12.5px;cursor:pointer}\n.v4-icon-btn{border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:2px 6px}\n.v4-drawer{width:clamp(320px,32vw,420px);border-left:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;min-height:0}\n.v4-drawer-head,.v4-modal-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}\n.v4-drawer-head strong,.v4-modal-head strong{margin-right:auto}\n.v4-run-list,.v4-run-detail{flex:1;min-height:0;overflow-y:auto;padding:12px;display:grid;gap:8px;align-content:start}\n.v4-run-card{text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:inherit;padding:10px;cursor:pointer;display:grid;gap:4px;font:inherit}\n.v4-run-card-top,.v4-run-meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}\n.v4-run-card-title{font-weight:600;font-size:13.5px}\n.v4-run-card-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.v4-run-sec h4{margin:0 0 6px;font-size:12px;color:var(--muted)}\n.v4-run-reply{padding:10px;border-radius:12px;background:var(--bg);border:1px solid var(--line);max-height:55vh;overflow:auto}\n.v4-badge{padding:2px 8px;border-radius:9999px;font-size:11px;font-weight:600;background:var(--soft)}\n.v4-badge.is-completed{color:#16a34a}\n.v4-badge.is-error,.v4-badge.is-interrupted{color:#ef4444}\n.v4-badge.is-running{color:#3b82f6}\n.v4-scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);display:grid;place-items:center;z-index:50}\n.v4-modal{width:min(460px,calc(100% - 24px));max-height:85vh;background:var(--surface);border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;overflow:hidden}\n.v4-tabs{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line)}\n.v4-tab{border:0;border-radius:9999px;padding:5px 12px;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer}\n.v4-tab.is-on{background:var(--cta);color:var(--cta-ink)}\n.v4-modal-body{padding:14px;overflow-y:auto}\n.v4-form-stack{display:grid;gap:10px}\n.v4-form-stack input,.v4-form-stack textarea{width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit}\n.v4-inline-row{display:flex;gap:8px}\n.v4-list-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px}\n.v4-muted{color:var(--muted);font-size:12.5px}\n.v4-error{color:#ef4444;font-size:13px}\n";
+var styles_default = ".v4-shell{--bg:light-dark(#f8f8fa,#111113);--surface:light-dark(#fff,#1b1b1f);--soft:light-dark(#f1f2f5,#25252b);--line:light-dark(#e3e4e8,#32323a);--ink:light-dark(#18181b,#f4f4f6);--muted:light-dark(#6b7280,#9ca3af);--cta:light-dark(#18181b,#f4f4f6);--cta-ink:light-dark(#fff,#111113);display:flex;height:100%;min-height:0;background:var(--bg);color:var(--ink);font-size:14px}\n.v4-main{flex:1;min-width:0;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto}\n.v4-head{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--surface)}\n.v4-brand{display:flex;align-items:center;gap:8px}\n.v4-dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}\n.v4-dot.is-live{background:#22c55e}\n.v4-topic-select{margin-left:auto;font:inherit;font-size:12.5px;padding:5px 10px;border-radius:9999px;border:1px solid var(--line);background:var(--surface);color:inherit}\n.v4-head-actions{display:flex;gap:6px}\n.v4-error-banner{margin:8px 16px 0;padding:8px 12px;border-radius:10px;background:color-mix(in oklab,#ef4444 12%,transparent);color:#ef4444;font-size:13px}\n.v4-thread{overflow-y:auto;padding:18px 0 12px;min-height:0}\n.v4-thread-inner{display:grid;gap:14px;width:min(calc(100% - 32px),780px);margin-inline:auto}\n.v4-center{justify-self:center}\n.v4-msg-row{display:flex;align-items:flex-end;gap:6px}\n.v4-msg-row.is-user{flex-direction:row-reverse}\n.v4-msg-col{display:flex;flex-direction:column;gap:4px;max-width:82%;min-width:0}\n.v4-msg-row.is-user .v4-msg-col{align-items:flex-end}\n.v4-topic-tag{border:1px solid var(--line);background:var(--soft);color:var(--muted);font:inherit;font-size:11px;padding:2px 8px;border-radius:9999px;cursor:pointer}\n.v4-msg{padding:11px 15px;border-radius:18px;background:var(--surface);border:1px solid var(--line);line-height:1.55;overflow-wrap:anywhere;max-width:100%;box-sizing:border-box}\n.v4-msg.is-user{background:var(--cta);color:var(--cta-ink);border-color:transparent;white-space:pre-wrap}\n.v4-msg.is-scheduled{border-left:3px solid #eab308;border-radius:8px;white-space:pre-wrap}\n.v4-msg pre{max-width:100%;overflow-x:auto}\n.v4-plain,.v4-md-fallback{white-space:pre-wrap;overflow-wrap:anywhere}\n.v4-quote{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;border:0;border-left:3px solid color-mix(in oklab,currentColor 35%,transparent);background:transparent;color:inherit;text-align:left;padding:2px 0 2px 8px;margin-bottom:6px;font:inherit;font-size:12px;opacity:.72;cursor:pointer;max-width:100%}\n.v4-expand-btn{margin-top:8px;border:1px solid var(--line);background:var(--soft);color:inherit;font:inherit;font-size:12px;padding:3px 10px;border-radius:9999px;cursor:pointer}\n.v4-reply-btn{border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px;padding:4px 6px;border-radius:6px;opacity:0;cursor:pointer}\n.v4-msg-row:hover .v4-reply-btn,.v4-reply-btn:focus-visible{opacity:.85}\n.v4-composer{display:flex;flex-direction:column;gap:8px;width:min(calc(100% - 32px),780px);margin:6px auto 16px;padding:8px 12px;border:1px solid var(--line);border-radius:9999px;background:var(--surface);box-sizing:border-box}\n.v4-composer.is-expanded{border-radius:20px}\n.v4-composer-row{display:flex;align-items:flex-end;gap:8px;min-width:0}\n.v4-reply-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 10px;border-radius:12px;background:var(--soft);font-size:12px;min-width:0}\n.v4-reply-text{display:flex;gap:6px;flex:1 1 160px;min-width:0;overflow:hidden;white-space:nowrap}\n.v4-reply-text span{overflow:hidden;text-overflow:ellipsis;opacity:.75}\n.v4-reply-topic{font:inherit;border:1px solid var(--line);border-radius:8px;padding:2px 6px;background:var(--surface);color:inherit}\n.v4-input{flex:1;min-width:0;border:0;outline:none;resize:none;background:transparent;color:inherit;font:inherit;line-height:1.5;max-height:160px}\n.v4-send-btn,.v4-primary-btn{border:0;border-radius:9999px;padding:6px 14px;background:var(--cta);color:var(--cta-ink);font:inherit;font-size:13px;font-weight:600;cursor:pointer}\n.v4-send-btn:disabled,.v4-primary-btn:disabled{opacity:.35;cursor:default}\n.v4-stop-btn,.v4-ghost-btn{border:1px solid var(--line);border-radius:9999px;padding:5px 12px;background:transparent;color:inherit;font:inherit;font-size:12.5px;cursor:pointer}\n.v4-icon-btn{border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer;padding:2px 6px}\n.v4-drawer{width:clamp(320px,32vw,420px);border-left:1px solid var(--line);background:var(--surface);display:flex;flex-direction:column;min-height:0}\n.v4-drawer-head,.v4-modal-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}\n.v4-drawer-head strong,.v4-modal-head strong{margin-right:auto}\n.v4-run-list,.v4-run-detail{flex:1;min-height:0;overflow-y:auto;padding:12px;display:grid;gap:8px;align-content:start}\n.v4-run-card{text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:inherit;padding:10px;cursor:pointer;display:grid;gap:4px;font:inherit}\n.v4-run-card-top,.v4-run-meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}\n.v4-run-card-title{font-weight:600;font-size:13.5px}\n.v4-run-card-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.v4-run-sec h4{margin:0 0 6px;font-size:12px;color:var(--muted)}\n.v4-run-reply{padding:10px;border-radius:12px;background:var(--bg);border:1px solid var(--line);max-height:55vh;overflow:auto}\n.v4-badge{padding:2px 8px;border-radius:9999px;font-size:11px;font-weight:600;background:var(--soft)}\n.v4-badge.is-completed{color:#16a34a}\n.v4-badge.is-error,.v4-badge.is-interrupted{color:#ef4444}\n.v4-badge.is-running{color:#3b82f6}\n.v4-scrim{position:fixed;inset:0;background:rgba(0,0,0,.35);display:grid;place-items:center;z-index:50}\n.v4-modal{width:min(460px,calc(100% - 24px));max-height:85vh;background:var(--surface);border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;overflow:hidden}\n.v4-tabs{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid var(--line)}\n.v4-tab{border:0;border-radius:9999px;padding:5px 12px;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer}\n.v4-tab.is-on{background:var(--cta);color:var(--cta-ink)}\n.v4-modal-body{padding:14px;overflow-y:auto}\n.v4-form-stack{display:grid;gap:10px}\n.v4-form-stack input,.v4-form-stack textarea{width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit}\n.v4-inline-row{display:flex;gap:8px}\n.v4-list-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px}\n.v4-muted{color:var(--muted);font-size:12.5px}\n.v4-error{color:#ef4444;font-size:13px}\n.v4-err-wrap{padding:8px 16px 0}\n.v4-err-card{display:grid;gap:6px;padding:10px 12px;border-radius:12px;border:1px solid color-mix(in oklab,#ef4444 38%,transparent);background:color-mix(in oklab,#ef4444 8%,var(--surface));font-size:13px}\n.v4-err-card.is-compact{padding:8px 10px;font-size:12px}\n.v4-err-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px}\n.v4-err-layer{font-size:11px;font-weight:700;padding:2px 8px;border-radius:9999px;background:#ef4444;color:#fff}\n.v4-err-layer.is-bridge{background:#d97706}\n.v4-err-layer.is-llm{background:#7c3aed}\n.v4-err-layer.is-db{background:#dc2626}\n.v4-err-layer.is-client{background:#475569}\n.v4-err-layer.is-mailbox,.v4-err-layer.is-browser{background:#0284c7}\n.v4-err-code,.v4-err-reqid{font-size:11px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Consolas,monospace}\n.v4-err-spacer{flex:1}\n.v4-err-action{border:1px solid var(--line);background:transparent;color:inherit;font:inherit;font-size:11px;padding:2px 8px;border-radius:9999px;cursor:pointer}\n.v4-err-action:hover{background:var(--soft)}\n.v4-err-close{border:0;background:transparent;color:inherit;font-size:16px;line-height:1;padding:0 4px;cursor:pointer;opacity:.7}\n.v4-err-msg{font-weight:500;overflow-wrap:anywhere}\n.v4-err-hint{font-size:12px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}\n.v4-err-details{margin:2px 0 0;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font-size:11px;line-height:1.45;max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}\n";
 
 // plugin/client/entry.js
-var h9 = import_react9.default.createElement;
+var h10 = import_react10.default.createElement;
 var PANEL_ID = "dshbot";
 var MARKDOWN_LABELS = {
   code: {
@@ -861,10 +1009,10 @@ function apply(ctx) {
     id: PANEL_ID,
     order: 20,
     label: "DshbOT"
-  }, (props) => h9("span", {
+  }, (props) => h10("span", {
     className: "dshbot-glyph",
     onClick: (event) => toggle(event, props.active)
-  }, h9(
+  }, h10(
     "svg",
     {
       width: props.size ?? 16,
@@ -873,18 +1021,18 @@ function apply(ctx) {
       "aria-hidden": "true",
       focusable: "false"
     },
-    h9("circle", { cx: 3.2, cy: 8, r: 1.7, fill: "currentColor" }),
-    h9("circle", { cx: 8, cy: 8, r: 1.7, fill: "currentColor" }),
-    h9("circle", { cx: 12.8, cy: 8, r: 1.7, fill: "currentColor" })
+    h10("circle", { cx: 3.2, cy: 8, r: 1.7, fill: "currentColor" }),
+    h10("circle", { cx: 8, cy: 8, r: 1.7, fill: "currentColor" }),
+    h10("circle", { cx: 12.8, cy: 8, r: 1.7, fill: "currentColor" })
   ))));
   ctx.slots.inject("main", () => ctx.slots.register({
     name: "main",
     key: PANEL_ID
-  }, () => h9(
-    import_react9.default.Fragment,
+  }, () => h10(
+    import_react10.default.Fragment,
     null,
-    h9("style", null, styles_default),
-    h9(App, { markdownRenderer: import_dsh_client_ui_primitives.MarkdownText, labels: MARKDOWN_LABELS })
+    h10("style", null, styles_default),
+    h10(App, { markdownRenderer: import_dsh_client_ui_primitives.MarkdownText, labels: MARKDOWN_LABELS })
   )));
 }
 var entry_default = {

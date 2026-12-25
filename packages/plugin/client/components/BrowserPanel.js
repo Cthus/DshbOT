@@ -1,20 +1,21 @@
 import React from 'react'
 import { api } from '../api.js'
+import { ErrorBanner } from './ErrorBanner.js'
 
 const h = React.createElement
 
 export function BrowserPanel({ onClose }) {
   const [status, setStatus] = React.useState(null)
   const [note, setNote] = React.useState('')
-  const [error, setError] = React.useState('')
+  const [error, setError] = React.useState(null)
 
   const refresh = React.useCallback(async () => {
     try {
       const { data } = await api('/browser/status')
       setStatus(data)
-      setError('')
+      setError(null)
     } catch (err) {
-      setError(err.message)
+      setError(err)
     }
   }, [])
 
@@ -26,7 +27,7 @@ export function BrowserPanel({ onClose }) {
       setNote('已请求休眠远端浏览器')
       await refresh()
     } catch (err) {
-      setError(err.message)
+      setError(err)
     }
   }
 
@@ -36,7 +37,7 @@ export function BrowserPanel({ onClose }) {
       h('button', { type: 'button', className: 'v4-ghost-btn', onClick: () => void refresh() }, '刷新'),
       h('button', { type: 'button', className: 'v4-icon-btn', 'aria-label': '关闭', onClick: onClose }, '×')),
     h('div', { className: 'v4-run-detail' },
-      error && h('div', { className: 'v4-error' }, error),
+      error && h(ErrorBanner, { error, fallbackLayer: 'browser', compact: true, onDismiss: () => setError(null) }),
       note && h('div', { className: 'v4-muted' }, note),
       !status && !error && h('p', { className: 'v4-muted' }, '正在检查浏览器状态…'),
       status && h('div', { className: 'v4-form-stack' },

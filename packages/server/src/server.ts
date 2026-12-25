@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   API_PREFIX,
@@ -10,6 +11,7 @@ import {
   SSE_EVENTS,
   normalizeExcerpt,
   notFound,
+  toErrorEnvelope,
   unauthorized,
   validateDotPatch,
   validateMemoryInput,
@@ -22,7 +24,7 @@ import { runAgentTurn } from '@dshbot/agent'
 import type { LlmClient } from '@dshbot/agent'
 import { openDatabase } from './db/database.ts'
 import { createEventHub } from './events.ts'
-import { checkBearer, matchPath, readJson, sendJson } from './http.ts'
+import { HEADER_REQUEST_ID, checkBearer, matchPath, readJson, sendJson } from './http.ts'
 import { createScheduler } from './scheduler.ts'
 import { createMailboxService } from './mailbox.ts'
 import { createBrowserService } from './browser.ts'
@@ -128,19 +130,19 @@ export function createV4Server({
     },
   })
 
-  async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async function handleRequest(req: IncomingMessage, res: ServerResponse, requestId: string): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     const path = url.pathname
     const method = req.method ?? 'GET'
 
     if (path === HEALTH_PATH && method === 'GET') {
-      return sendJson(res, 200, { plugin: PRODUCT_NAME, version: API_VERSION, ready: true })
+      return sendJson(res, 200, { plugin: PRODUCT_NAME, version: API_VERSION, ready: true }, requestId)
     }
     if (!path.startsWith(API_PREFIX)) {
-      return sendJson(res, 404, notFound('接口不存在').toJSON())
+      return sendJson(res, 404, notFound(`接口不存在：${method} ${path}`, '请检查前后端版本是否一致（v4 使用 /api/v4/*）').toJSON(), requestId)
     }
     if (!checkBearer(req, apiToken)) {
-      return sendJson(res, 401, unauthorized('Bearer 令牌无效').toJSON())
+      return sendJson(res, 401, unauthorized('Bearer 令牌无效').toJSON(), requestId)
     }
 
     const sub = path.slice(API_PREFIX.length) || '/'
@@ -345,11 +347,15 @@ export function createV4Server({
   }
 
   const server = createServer((req, res) => {
-    handleRequest(req, res).catch((err: unknown) => {
-      if (err instanceof ProtocolError) {
-        return sendJson(res, err.status, err.toJSON())
-      }
-      return sendJson(res, 500, { error: String((err as Error)?.message ?? err), code: ERROR_CODES.INTERNAL })
+    const incomingId = String(req.headers[HEADER_REQUEST_ID] ?? '').trim()
+    const requestId = incomingId || `req-${randomUUID().slice(0, 8)}`
+    handleRequest(req, res, requestId).catch((err: unknown) => {
+      const envelope = toErrorEnvelope(err, {
+        layer: 'server',
+        requestId,
+        details: { method: req.method, path: req.url },
+      })
+      return sendJson(res, envelope.status, envelope, requestId)
     })
   })
 
