@@ -70,7 +70,7 @@ function setController(controller) {
   $('release').hidden = !mine
   $('screen').classList.toggle('live', mine)
   if (!state.active) return
-  if (mine) setHint('你正在接管：点击和输入会直接作用在远端浏览器上。做完点「交还」。')
+  if (mine) setHint('你正在接管：点击和输入会直接作用在远端浏览器上。做完点「交还」，5 分钟无操作也会自动交还。')
   else if (controller) setHint(`另一台设备（${controller.name || '未命名'}）正在控制这个浏览器，你只能看。`)
   else setHint('查看模式：画面实时，操作需要先接管。')
 }

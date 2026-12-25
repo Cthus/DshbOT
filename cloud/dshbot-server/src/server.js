@@ -6,8 +6,10 @@ import { extname, join, normalize } from 'node:path'
 import { WebSocketServer } from 'ws'
 
 import { AuthLimiter, TicketStore, createKeyRecord, importKeyRecord, parseKey, verifyKey } from './auth.js'
-import { BrowserManager } from './browser.js'
-import { VIEWPORT, resolveConfig } from './config.js'
+import { BAD_URL_TEXT, BrowserManager, validatePageAction } from './browser.js'
+import { MAX_EARLY_MESSAGES, JSON_LIMIT, ERROR_TEXT, statusForCode } from './protocol.js'
+import { createStreamGateway } from './stream.js'
+import { VIEWPORT, dotListIncludes, normalizeDotList, resolveConfig } from './config.js'
 import { Store } from './store.js'
 
 const VERSION = '0.1.0'
@@ -19,12 +21,6 @@ const CONTENT_TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
-}
-
-const ERROR_TEXT = {
-  busy: '另一个设备正在控制这个浏览器',
-  'not-controller': '先点「接管」才能操作这个浏览器',
-  'bad-url': '只允许打开公网 http(s) 地址',
 }
 
 function json(res, status, body) {
@@ -76,6 +72,23 @@ function normalizeDot(body) {
   return { name, emoji }
 }
 
+function versionFromBody(body) {
+  if (!body || typeof body !== 'object') return null
+  const { sessionId, epoch, document } = body
+  if (typeof sessionId !== 'string' || sessionId === '') return null
+  if (!Number.isInteger(epoch) || !Number.isInteger(document)) return null
+  return { sessionId, epoch, document }
+}
+
+function versionFromQuery(url) {
+  if (!url.searchParams.has('sessionId') || !url.searchParams.has('epoch') || !url.searchParams.has('document')) return null
+  const sessionId = url.searchParams.get('sessionId') ?? ''
+  const epoch = Number(url.searchParams.get('epoch'))
+  const document = Number(url.searchParams.get('document'))
+  if (sessionId === '' || !Number.isInteger(epoch) || !Number.isInteger(document)) return null
+  return { sessionId, epoch, document }
+}
+
 async function bootstrapAdminKey(store, config, log) {
   let provided = config.adminKey.trim()
   if (!provided && config.adminKeyFile) {
@@ -104,17 +117,30 @@ async function bootstrapAdminKey(store, config, log) {
 
 export async function createDshbotServer(overrides = {}, { log = console.log } = {}) {
   const config = { ...resolveConfig(), ...overrides }
+  config.streamV2Dots = normalizeDotList(config.streamV2Dots)
   const store = await new Store(config.dataDir).load()
   const tickets = new TicketStore({ ttlMs: config.ticketTtlMs })
   const limiter = new AuthLimiter()
   const browsers = new BrowserManager({
     profilesDir: join(config.dataDir, 'profiles'),
     idleMs: config.idleMs,
+    humanIdleMs: config.humanIdleMs,
     chromiumPath: config.chromiumPath,
     candidates: config.candidates,
     sandbox: config.sandbox,
+    allowLocal: config.allowLocal,
+    launch: config.launch,
+    streamV2Dots: config.streamV2Dots,
+    highWaterBytes: config.frameHighWaterBytes,
+    slowViewerMs: config.slowViewerMs,
+    maxViewers: config.maxViewers,
+    inputRatePerSecond: config.inputRatePerSecond,
+    navCommitTimeoutMs: config.navCommitTimeoutMs,
+    navLoadTimeoutMs: config.navLoadTimeoutMs,
+    inputWaitTimeoutMs: config.inputWaitTimeoutMs,
     log,
   })
+  const isV2 = (dotId) => dotListIncludes(config.streamV2Dots, dotId)
 
   await bootstrapAdminKey(store, config, log)
   const keysById = () => new Map(store.state.keys.map((key) => [key.id, key]))
@@ -132,6 +158,20 @@ export async function createDshbotServer(overrides = {}, { log = console.log } =
       store.save().catch(() => {})
     }
     return record
+  }
+
+  function browserError(res, error) {
+    const code = typeof error?.code === 'string' ? error.code : undefined
+    const status = Number.isInteger(error?.status)
+      ? error.status
+      : code
+        ? statusForCode(code)
+        : error?.name === 'TimeoutError' ? 504 : 400
+    const body = { error: error?.message ?? '请求失败' }
+    if (code) body.code = code
+    else if (error?.name === 'TimeoutError') body.code = 'timeout'
+    if (error?.state !== undefined) body.state = error.state
+    return json(res, status, body)
   }
 
   function cors(req, res) {
@@ -225,18 +265,15 @@ export async function createDshbotServer(overrides = {}, { log = console.log } =
       }
       const dot = id ? findDot(id) : null
       if (!dot) return json(res, 404, { error: '没有这个 dot' })
+      const v2 = isV2(dot.id)
+      const protocol = v2 ? 'ws-v2' : 'http-v1'
 
       if (req.method === 'GET' && !action) {
-        const session = browsers.session(dot.id)
         return json(res, 200, {
           dot: publicDot(dot),
           viewport: VIEWPORT,
-          browser: session ? {
-            url: session.url,
-            title: session.title,
-            viewers: session.viewers.size,
-            controller: session.controller ? { id: session.controller.id, name: session.controller.name } : null,
-          } : null,
+          protocol,
+          browser: browsers.describe(dot.id),
         })
       }
 
@@ -250,7 +287,7 @@ export async function createDshbotServer(overrides = {}, { log = console.log } =
 
       if (req.method === 'POST' && action === 'start') {
         await browsers.ensure(dot)
-        return json(res, 200, { ok: true })
+        return json(res, 200, { ok: true, protocol })
       }
 
       if (req.method === 'POST' && action === 'stop') {
@@ -259,19 +296,115 @@ export async function createDshbotServer(overrides = {}, { log = console.log } =
       }
 
       if (req.method === 'POST' && action === 'ticket') {
-        const { token, expiresAt } = tickets.issue(dot.id, 'control')
-        return json(res, 200, { ticket: token, expiresAt })
+        let body = {}
+        try {
+          body = await readJson(req)
+        } catch (error) {
+          return json(res, 400, { error: String(error?.message ?? error), code: 'bad-action' })
+        }
+        const wantsV2 = Number(body?.v) === 2
+        if (v2 && !wantsV2) return json(res, 400, { error: ERROR_TEXT['upgrade-required'], code: 'upgrade-required' })
+        if (!v2 && wantsV2) return json(res, 400, { error: ERROR_TEXT['v2-not-enabled'], code: 'v2-not-enabled' })
+        const purpose = v2 ? 'control-v2' : 'control'
+        const { token, expiresAt } = tickets.issue(dot.id, purpose)
+        return json(res, 200, { ticket: token, expiresAt, protocol })
+      }
+
+      if (req.method === 'GET' && action === 'page') {
+        if (v2) {
+          const expected = versionFromQuery(url)
+          if (!expected) return json(res, 400, { error: ERROR_TEXT['version-required'], code: 'version-required' })
+          try {
+            await browsers.ensure(dot)
+            return json(res, 200, await browsers.agentRead(dot, expected))
+          } catch (error) {
+            return browserError(res, error)
+          }
+        }
+        try {
+          await browsers.ensure(dot)
+          return json(res, 200, await browsers.pageInfo(dot.id))
+        } catch (error) {
+          return browserError(res, error)
+        }
+      }
+
+      if (req.method === 'POST' && action === 'action') {
+        const body = await readJson(req)
+        if (v2) {
+          const expected = versionFromBody(body)
+          if (!expected) return json(res, 400, { error: ERROR_TEXT['version-required'], code: 'version-required' })
+          let input
+          try {
+            input = validatePageAction(body, { allowLocal: config.allowLocal })
+          } catch (error) {
+            return json(res, 400, { error: error.message, code: error.code ?? 'bad-action' })
+          }
+          try {
+            await browsers.ensure(dot)
+            return json(res, 200, await browsers.agentAction(dot, input, expected))
+          } catch (error) {
+            return browserError(res, error)
+          }
+        }
+        let input
+        try {
+          input = validatePageAction(body, { allowLocal: config.allowLocal })
+        } catch (error) {
+          return json(res, 400, { error: error.message, code: error.code ?? 'bad-action' })
+        }
+        try {
+          await browsers.ensure(dot)
+          return json(res, 200, await browsers.action(dot.id, input))
+        } catch (error) {
+          return browserError(res, error)
+        }
       }
 
       if (req.method === 'POST' && action === 'navigate') {
+        // Legacy navigation shares the arbiter and is rejected for v2 dots.
+        if (v2) return json(res, 400, { error: ERROR_TEXT['version-required'], code: 'version-required' })
         const body = await readJson(req)
         try {
-          const url = await browsers.navigate(dot.id, String(body.url ?? ''))
-          return json(res, 200, { ok: true, url })
+          const target = await browsers.navigate(dot.id, String(body.url ?? ''))
+          return json(res, 200, { ok: true, url: target })
         } catch (error) {
-          if (error?.name === 'TimeoutError') return json(res, 504, { error: '页面加载超时' })
-          const known = ERROR_TEXT['bad-url']
-          return json(res, 400, { error: error.message === known ? known : error.message })
+          return browserError(res, error)
+        }
+      }
+
+      if (req.method === 'POST' && action === 'pause') {
+        if (!v2) return json(res, 400, { error: ERROR_TEXT['v2-not-enabled'], code: 'v2-not-enabled' })
+        const body = await readJson(req)
+        const expected = versionFromBody(body)
+        if (!expected) return json(res, 400, { error: ERROR_TEXT['version-required'], code: 'version-required' })
+        if (typeof body.requestId !== 'string' || body.requestId === '') {
+          return json(res, 400, { error: '缺少 requestId', code: 'bad-input' })
+        }
+        try {
+          await browsers.ensure(dot)
+          const state = await browsers.requestPause(dot, {
+            requestId: body.requestId,
+            reason: body.reason,
+            expected,
+          })
+          return json(res, 200, state)
+        } catch (error) {
+          return browserError(res, error)
+        }
+      }
+
+      if (req.method === 'POST' && action === 'cancel-pause') {
+        if (!v2) return json(res, 400, { error: ERROR_TEXT['v2-not-enabled'], code: 'v2-not-enabled' })
+        const body = await readJson(req)
+        if (typeof body.requestId !== 'string' || body.requestId === '') {
+          return json(res, 400, { error: '缺少 requestId', code: 'bad-input' })
+        }
+        try {
+          const view = await browsers.cancelPause(dot.id, body.requestId)
+          return json(res, 200, { ok: true, ...(view ?? {}) })
+        } catch (error) {
+          return browserError(res, error)
         }
       }
 
@@ -290,7 +423,14 @@ export async function createDshbotServer(overrides = {}, { log = console.log } =
     const address = req.socket.remoteAddress ?? 'unknown'
     const url = new URL(req.url ?? '/', 'http://dshbot.invalid')
     try {
-      if (url.pathname === '/healthz') return json(res, 200, { ok: true, version: VERSION })
+      if (url.pathname === '/healthz') {
+        return json(res, 200, {
+          ok: true,
+          version: VERSION,
+          protocols: ['http-v1', 'ws-v2'],
+          streamVersions: [1, 2],
+        })
+      }
       if (!url.pathname.startsWith('/api/')) {
         if (req.method !== 'GET') return json(res, 405, { error: 'method not allowed' })
         return await serveStatic(res, url.pathname)
@@ -307,87 +447,177 @@ export async function createDshbotServer(overrides = {}, { log = console.log } =
     }
   })
 
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 })
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false })
+  const gateway = createStreamGateway({ browsers, config, log })
+  let activeConnections = 0
+
+  function rejectUpgrade(socket, status = '400 Bad Request', body = '') {
+    try {
+      socket.write(`HTTP/1.1 ${status}\r\nconnection: close\r\ncontent-length: ${Buffer.byteLength(body)}\r\n\r\n${body}`)
+    } catch {}
+    socket.destroy()
+  }
 
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url ?? '/', 'http://dshbot.invalid')
     if (url.pathname !== '/ws') return socket.destroy()
-    const entry = tickets.consume(url.searchParams.get('ticket') ?? '', 'control')
-    if (!entry) {
-      socket.write('HTTP/1.1 401 Unauthorized\r\nconnection: close\r\n\r\n')
-      return socket.destroy()
-    }
+    const entry = tickets.consume(url.searchParams.get('ticket') ?? '')
+    if (!entry) return rejectUpgrade(socket, '401 Unauthorized')
     const dot = findDot(entry.dotId)
-    if (!dot) {
-      socket.write('HTTP/1.1 404 Not Found\r\nconnection: close\r\n\r\n')
-      return socket.destroy()
-    }
+    if (!dot) return rejectUpgrade(socket, '404 Not Found')
+    const v2 = isV2(dot.id)
+    const expectedPurpose = v2 ? 'control-v2' : 'control'
+    if (entry.purpose !== expectedPurpose) return rejectUpgrade(socket, '403 Forbidden')
+    if (activeConnections >= config.maxConnections) return rejectUpgrade(socket, '503 Service Unavailable')
     wss.handleUpgrade(req, socket, head, (ws) => {
+      ws.streamProtocol = v2 ? 'v2' : 'v1'
       ws.clientId = randomBytes(6).toString('hex')
-      ws.dotId = dot.id
       wss.emit('connection', ws, dot)
     })
   })
 
-  wss.on('connection', async (ws, dot) => {
-    const warn = (code) => ws.send(JSON.stringify({ type: 'error', code, message: ERROR_TEXT[code] ?? code }))
-    try {
-      await browsers.attach(ws, dot)
-    } catch (error) {
-      ws.send(JSON.stringify({ type: 'error', code: 'start-failed', message: error.message }))
-      ws.close(1011)
-      return
+  function handleLegacy(ws, dot) {
+    const viewer = {
+      id: ws.clientId,
+      kind: 'v1',
+      name: '',
+      subscribed: true,
+      closed: false,
+      session: null,
+      inputEpoch: null,
+      inputSeq: 0,
+      ops: new Map(),
+      pendingFrame: null,
+      frameTimer: null,
+      blockedSince: 0,
+      json(payload) {
+        if (ws.readyState !== 1) return
+        try { ws.send(JSON.stringify(payload)) } catch {}
+      },
+      binary(buffer, done) {
+        if (ws.readyState !== 1) { done?.(); return }
+        try { ws.send(buffer, { binary: true }, () => done?.()) } catch { done?.() }
+      },
+      bufferedAmount() {
+        return ws.bufferedAmount ?? 0
+      },
+      close(code = 1000, reason = '') {
+        try { ws.close(code, reason) } catch {}
+      },
     }
-    ws.on('message', async (raw, isBinary) => {
+    const warn = (code, message) => viewer.json({ type: 'error', code, message: message ?? ERROR_TEXT[code] ?? code })
+    let attached = false
+    let detached = false
+    const early = []
+    let earlyBytes = 0
+    let chain = Promise.resolve()
+    const enqueue = (task) => {
+      chain = chain.then(task).catch(() => {})
+    }
+    const processMessage = async (raw, isBinary) => {
       if (isBinary) return
-      const session = browsers.session(ws.dotId)
-      if (!session) return
+      const session = browsers.session(dot.id)
+      if (!session || session.closed) return
       let message
       try {
         message = JSON.parse(String(raw))
       } catch {
         return
       }
-      const mine = session.controller?.id === ws.clientId
+      if (!message || typeof message !== 'object') return
       switch (message.type) {
         case 'ping':
           browsers.touch(session)
-          return ws.send(JSON.stringify({ type: 'pong' }))
+          return viewer.json({ type: 'pong' })
         case 'takeover':
-          if (session.controller && !mine) return warn('busy')
-          browsers.takeOver(session, ws.clientId, String(message.name ?? '').slice(0, 40))
+          try {
+            browsers.v1TakeOver(session, viewer, String(message.name ?? '').slice(0, 40))
+          } catch (error) {
+            if (error?.code === 'busy') warn('busy')
+          }
           return
         case 'release':
-          browsers.release(session, ws.clientId)
+          try { await browsers.v1Release(session, viewer) } catch {}
           return
         case 'navigate': {
           try {
-            const url = await browsers.navigate(ws.dotId, String(message.url ?? ''))
-            ws.send(JSON.stringify({ type: 'nav', url }))
+            const target = await browsers.v1Navigate(session, viewer, String(message.url ?? ''))
+            viewer.json({ type: 'nav', url: target })
           } catch (error) {
-            warn(error?.message === ERROR_TEXT['bad-url'] ? 'bad-url' : 'navigate-failed')
+            const code = error?.code === 'bad-url'
+              ? 'bad-url'
+              : error?.code === 'not-controller' ? 'not-controller' : 'navigate-failed'
+            warn(code, error?.code === 'bad-url' ? BAD_URL_TEXT : undefined)
           }
           return
         }
         case 'mouse':
         case 'wheel':
         case 'key':
-        case 'text': {
-          if (!mine) {
-            if (Date.now() - (ws.warnedAt ?? 0) > 4000) {
-              ws.warnedAt = Date.now()
-              warn('not-controller')
+        case 'text':
+        case 'click':
+        case 'keypress':
+        case 'back':
+        case 'forward':
+        case 'reload':
+          try {
+            await browsers.v1Input(session, viewer, message)
+          } catch (error) {
+            if (error?.code === 'not-controller') {
+              if (Date.now() - (ws.warnedAt ?? 0) > 4000) {
+                ws.warnedAt = Date.now()
+                warn('not-controller')
+              }
             }
-            return
           }
-          await browsers.input(session, ws.clientId, message).catch(() => {})
           return
-        }
         default:
       }
+    }
+    const detach = () => {
+      if (detached) return
+      detached = true
+      viewer.closed = true
+      browsers.detachViewer(viewer.session, viewer)
+    }
+    ws.on('message', (raw, isBinary) => {
+      if (detached) return
+      if (!attached) {
+        if (early.length >= MAX_EARLY_MESSAGES || earlyBytes + raw.length > JSON_LIMIT) {
+          warn('rate-limited', '启动前缓存消息过多')
+          try { ws.close(1008, 'too-fast') } catch {}
+          return
+        }
+        early.push([raw, isBinary])
+        earlyBytes += raw.length
+        return
+      }
+      enqueue(() => processMessage(raw, isBinary))
     })
-    ws.on('close', () => browsers.detach(ws.dotId, ws))
-    ws.on('error', () => browsers.detach(ws.dotId, ws))
+    ws.on('close', detach)
+    ws.on('error', detach)
+    void (async () => {
+      try {
+        await browsers.attachViewer(dot, viewer)
+      } catch (error) {
+        warn(error?.code === 'busy' ? 'busy' : 'start-failed', error?.message)
+        viewer.close(1011, 'attach-failed')
+        detach()
+        return
+      }
+      attached = true
+      for (const [raw, isBinary] of early.splice(0)) enqueue(() => processMessage(raw, isBinary))
+    })()
+  }
+
+  wss.on('connection', (ws, dot) => {
+    activeConnections += 1
+    ws.once('close', () => { activeConnections = Math.max(0, activeConnections - 1) })
+    if (ws.streamProtocol === 'v2') {
+      void gateway.handleConnection(ws, dot)
+    } else {
+      handleLegacy(ws, dot)
+    }
   })
 
   let closing = null
@@ -395,7 +625,9 @@ export async function createDshbotServer(overrides = {}, { log = console.log } =
     if (closing) return closing
     closing = (async () => {
       clearInterval(limiterSweep)
-      for (const client of wss.clients) client.terminate()
+      for (const client of wss.clients) {
+        try { client.terminate() } catch {}
+      }
       await new Promise((resolve) => server.close(resolve))
       await browsers.dispose()
       await store.save().catch(() => {})
