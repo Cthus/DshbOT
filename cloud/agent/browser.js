@@ -22,10 +22,16 @@ import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 // Resolve at the proxy and connect to that exact address. No inbound CDP port.
+// 198.18.0.0/15 is deliberately NOT blocked: TUN "fake-ip" DNS from local proxies
+// (Clash/mihomo/sing-box) hands these addresses out for ordinary public hostnames,
+// and the local proxy maps a connection to the fake IP back to that hostname. It
+// is a virtual mapping range, not a private/internal network; blocking it breaks
+// every proxied site (ERR_EMPTY_RESPONSE). Loopback, RFC1918, link-local and CGNAT
+// ranges stay blocked for SSRF protection.
 const blocked = new BlockList()
 for (const cidr of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8',
   '169.254.0.0/16','172.16.0.0/12','192.0.0.0/24','192.0.2.0/24','192.88.99.0/24',
-  '192.168.0.0/16','198.18.0.0/15','198.51.100.0/24','203.0.113.0/24','224.0.0.0/3']) {
+  '192.168.0.0/16','198.51.100.0/24','203.0.113.0/24','224.0.0.0/3']) {
   const [ip, bits] = cidr.split('/')
   blocked.addSubnet(ip, Number(bits))
 }
@@ -127,8 +133,36 @@ export function browserPool(directory, options = {}) {
   const queues = new Map()
   const waiting = new Map()
   const start = options.start ?? (profile => launchBrowser(profile, { allowLocal: options.allowLocal }))
+  const humanIdleMs = Number(options.humanIdleMs ?? 5 * 60_000)
   const pending = id => waiting.get(id)?.request
   let disposed = false
+  function clearHumanIdle(room) {
+    clearTimeout(room.humanIdleTimer)
+    room.humanIdleTimer = null
+    room.humanLastInputAt = null
+  }
+  function touchHuman(id, dot, room) {
+    if (!dot.manual || rooms.get(id) !== room) return
+    room.humanLastInputAt = Date.now()
+    clearTimeout(room.humanIdleTimer)
+    if (!(humanIdleMs > 0)) return
+    const check = () => {
+      if (rooms.get(id) !== room || !dot.manual) { clearHumanIdle(room); return }
+      const remaining = humanIdleMs - (Date.now() - (room.humanLastInputAt ?? 0))
+      if (remaining > 0) {
+        room.humanIdleTimer = setTimeout(check, remaining)
+        room.humanIdleTimer.unref?.()
+        return
+      }
+      clearHumanIdle(room)
+      dot.manual = false
+      const waiter = waiting.get(id)
+      if (waiter) waiter.finish(true)
+      else idle(id, room)
+    }
+    room.humanIdleTimer = setTimeout(check, humanIdleMs)
+    room.humanIdleTimer.unref?.()
+  }
   function idle(id, room) {
     clearTimeout(room.timer)
     if (rooms.get(id) !== room || room.busy || waiting.has(id)) return
@@ -171,6 +205,7 @@ export function browserPool(directory, options = {}) {
     if (!room) return
     rooms.delete(id)
     clearTimeout(room.timer)
+    clearHumanIdle(room)
     await room.context?.close().catch(() => {})
   }
   async function open(id) {
@@ -182,7 +217,7 @@ export function browserPool(directory, options = {}) {
       const context = room.context = await start(profile)
       if (rooms.get(id) !== room) { await context.close(); throw Error('已关闭') }
       context.on('close', () => {
-        if (rooms.get(id) === room) { rooms.delete(id); cancelWait(id); clearTimeout(room.timer) }
+        if (rooms.get(id) === room) { rooms.delete(id); cancelWait(id); clearTimeout(room.timer); clearHumanIdle(room) }
       })
       context.setDefaultTimeout(options.timeoutMs ?? 8000)
       const track = page => {
@@ -252,15 +287,17 @@ export function browserPool(directory, options = {}) {
     try {
       signal?.throwIfAborted()
       if (agent && (dot.manual || !dot.browser)) throw Error('用户已接管或已停用浏览器')
-      if (!agent && action === 'take') dot.manual = true
+      if (!agent && action === 'take') { dot.manual = true; touchHuman(id, dot, room) }
       if (!agent && action === 'give') {
         const waiter = waiting.get(id)
         if (!dot.manual || args.requestId !== waiter?.request.id ||
             (waiter && args.document !== room.tabs.get(room.page)?.document)) throw Error('接管请求已更新，请核对最新画面。')
         dot.manual = false
+        clearHumanIdle(room)
         waiter?.finish(true)
       }
       if (!agent && !dot.manual && !['frame','open','give'].includes(action)) throw Error('请先接管浏览器')
+      if (!agent && dot.manual && !['open','frame','take','give'].includes(action)) touchHuman(id, dot, room)
       const page = room.page ?? await room.context.newPage()
       if (!agent && !['open','frame','take','give'].includes(action) &&
           args.document !== room.tabs.get(page).document) throw Error('页面已切换，请核对最新画面后重试。')
@@ -330,6 +367,7 @@ export function browserPool(directory, options = {}) {
       return { ...info, document, image: image.toString('base64'), manual: dot.manual, takeover: pending(id) }
     } finally {
       room.busy = false
+      if (!dot.manual && room.humanIdleTimer) clearHumanIdle(room)
       idle(id, room)
     }
   }

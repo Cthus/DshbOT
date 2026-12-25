@@ -31,19 +31,22 @@ function textOf(blocks) {
 
 // Older hosts put the dialogue context in the user message. Keep it out of task titles.
 const contextStart = '<dshbot-context>\n'
-const contextEnd = '\n</dshbot-context>\n\n'
+const contextEndMarker = '</dshbot-context>'
 function visibleInput(text) {
   if (!text.startsWith(contextStart)) return text
-  const end = text.indexOf(contextEnd)
-  return end < 0 ? text : text.slice(end + contextEnd.length)
+  const end = text.indexOf(contextEndMarker)
+  if (end < 0) return text
+  const rest = text.slice(end + contextEndMarker.length)
+  return rest.startsWith('\n\n') ? rest.slice(2) : rest.trimStart()
 }
 
-function sourceOf(message) {
-  const source = message?.source
-  if (!isObject(source)) return null
-  if (source.kind === 'user' && source.trigger === 'routine') return 'routine'
-  if (['user', 'email', 'dshbot'].includes(source.kind)) return source.kind
-  return String(source.kind).slice(0, 20)
+function hasImage(blocks) {
+  return Array.isArray(blocks) && blocks.some((block) => isObject(block) && block.type === 'image')
+}
+
+// Older Dot sessions recorded scheduled input as a user message.
+export function isScheduledSource(source) {
+  return source?.trigger === 'routine' && (source.kind === 'dshbot' || source.kind === 'user')
 }
 
 function normalizePlan(raw) {
@@ -77,6 +80,7 @@ export function normalizeTasks(raw) {
       prompt: typeof item.prompt === 'string' ? item.prompt.slice(0, PROMPT_LIMIT) : '',
       status,
       source: typeof item.source === 'string' ? item.source.slice(0, 20) : '',
+      activityId: typeof item.activityId === 'string' ? item.activityId.slice(0, 80) : '',
       at: Number.isFinite(item.at) ? item.at : Date.now(),
       endedAt: Number.isFinite(item.endedAt) ? item.endedAt : null,
       reply: typeof item.reply === 'string' ? item.reply.slice(0, REPLY_LIMIT) : '',
@@ -111,6 +115,7 @@ export function collectTasks(events, limit = TASK_LIMIT) {
       task = {
         id: String(data.turn ?? tasks.length + 1),
         title: '', prompt: '', status: 'running', source: '',
+        activityId: typeof data.activityId === 'string' ? data.activityId.slice(0, 80) : '',
         at: Number.isFinite(time) ? time : Date.now(), endedAt: null,
         reply: '', error: '', steps: 0, tool: '', toolSteps: [], plan: [],
       }
@@ -118,12 +123,15 @@ export function collectTasks(events, limit = TASK_LIMIT) {
     }
     if (!task) continue
     if (type === 'user/message') {
-      if (!['user', 'email'].includes(data.source?.kind)) continue
+      if (task.activityId === '' && typeof data.activityId === 'string') task.activityId = data.activityId.slice(0, 80)
+      const scheduled = isScheduledSource(data.source)
+      if (!scheduled && !['user', 'email'].includes(data.source?.kind)) continue
       const text = visibleInput(textOf(data.content)).trim()
-      if (text === '') continue
-      if (task.title === '') task.title = text.slice(0, TITLE_LIMIT)
-      if (task.prompt === '') task.prompt = text.slice(0, PROMPT_LIMIT)
-      if (task.source === '') task.source = sourceOf(data)
+      const imageOnly = text === '' && hasImage(data.content)
+      if (text === '' && !imageOnly) continue
+      if (task.title === '') task.title = (text || '图片').slice(0, TITLE_LIMIT)
+      if (task.prompt === '') task.prompt = (text || '图片').slice(0, PROMPT_LIMIT)
+      if (task.source === '') task.source = scheduled ? 'routine' : data.source.kind
     } else if (type === 'assistant/message') {
       const text = textOf(data.message?.content)
       if (text !== '') task.reply = text.slice(0, REPLY_LIMIT)

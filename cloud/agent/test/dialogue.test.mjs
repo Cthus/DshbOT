@@ -26,6 +26,7 @@ test('built-in persona ignores legacy customizations and adapts to this turn', (
   assert.match(dialogueContext(dot), /直接写在回复正文里/)
   assert.match(dialogueContext(dot), /不要用「已生成 xxx\.md」、文件名或本地路径当成交付/)
   assert.doesNotMatch(dialogueContext(dot), /用粤语|耐心的朋友/)
+  assert.match(dialogueContext(dot), /dshbot_chat_font/)
   assert.match(turnContext(dot, planTurn(dot.memory, '一句话讲明白')), /只保留核心内容/)
   assert.match(turnContext(dot, planTurn(dot.memory, '详细解释一下')), /按要求展开/)
 })

@@ -66,3 +66,67 @@ test('the agent browser can read, click, type and hand control to the owner', { 
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('local browser pool auto-returns after 5-minute-equivalent human inactivity (scaled timer)', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'dshbot-local-idle-'))
+  const page = {
+    listeners: new Map(),
+    _url: 'https://example.com/',
+    _closed: false,
+    on(event, fn) { this.listeners.set(event, fn) },
+    url() { return this._url },
+    title: async () => '示例页面',
+    mainFrame() { return this },
+    isClosed() { return this._closed },
+    bringToFront: async () => {},
+    goto: async (url) => { page._url = url },
+    goBack: async () => {}, goForward: async () => {},
+    click: async () => {},
+    mouse: { click: async () => {}, move: async () => {}, wheel: async () => {} },
+    keyboard: { insertText: async () => {}, press: async () => {} },
+    evaluate: async () => ({ title: '示例页面', text: '正文', controls: [] }),
+    screenshot: async () => Buffer.from('jpeg'),
+  }
+  const context = {
+    listeners: new Map(),
+    _pages: [page],
+    on(event, fn) { this.listeners.set(event, fn) },
+    pages() { return this._pages },
+    async newPage() { return page },
+    setDefaultTimeout() {},
+    route: async () => {},
+    async close() { context.listeners.get('close')?.() },
+  }
+  const browsers = browserPool(directory, { humanIdleMs: 600, start: async () => context })
+  // Pool timers are unref'd; hold the loop open while awaiting an unref'd callback.
+  const keepAlive = setInterval(() => {}, 100)
+  t.after(async () => {
+    clearInterval(keepAlive)
+    await browsers.dispose()
+    await rm(directory, { recursive: true, force: true })
+  })
+
+  const dot = { id: 'dot-local-idle', browser: true, manual: false }
+  const tool = browsers.tool(dot, () => true)
+  const exec = { signal: new AbortController().signal }
+  await tool.execute({ action: 'view' }, exec)
+
+  const takeover = tool.execute({ action: 'requestTakeover', text: '请确认' }, exec)
+  let frame = await browsers.run(dot, { action: 'take' }, false)
+  assert.equal(dot.manual, true)
+  await assert.rejects(tool.execute({ action: 'view' }, exec), /正在等待用户接管或交还/)
+
+  // A human click resets the clock; subsequent frame polling must NOT extend it further.
+  await new Promise(resolve => setTimeout(resolve, 350))
+  frame = await browsers.run(dot, { action: 'click', x: 10, y: 20, document: frame.document }, false)
+  for (let i = 0; i < 4; i += 1) {
+    await new Promise(resolve => setTimeout(resolve, 90))
+    frame = await browsers.run(dot, { action: 'frame' }, false)
+    assert.equal(frame.manual, true)
+  }
+  assert.match(await takeover, /用户已交还浏览器/)
+  assert.equal(dot.manual, false)
+  assert.equal(browsers.pending(dot.id), undefined)
+  const after = JSON.parse(await tool.execute({ action: 'view' }, exec))
+  assert.equal(after.text, '正文')
+})

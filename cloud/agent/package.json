@@ -8,6 +8,6 @@
     "playwright-core": "1.61.1"
   },
   "scripts": {
-    "test": "node --test test/dialogue.test.mjs test/memory.test.mjs test/browser.test.mjs test/tasks.test.mjs"
+    "test": "node --test test/activities.test.mjs test/dialogue.test.mjs test/memory.test.mjs test/browser.test.mjs test/tasks.test.mjs test/runtime.test.mjs test/remote-browser.test.mjs test/browser-tool.test.mjs"
   }
 }
