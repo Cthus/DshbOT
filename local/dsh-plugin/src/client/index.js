@@ -2811,15 +2811,6 @@ window.__ModuleLoader__.load({
               h('option', { value: 'all' }, '全部对话'),
               activities.map(item => h('option', { key: item.id, value: item.id }, item.title)))),
           h('div', { className: 'dshbot-head-actions' },
-            h('div', { className: 'dshbot-font', role: 'group', 'aria-label': '聊天字号' },
-              h('button', {
-                type: 'button', title: '减小字号', 'aria-label': '减小字号', disabled: fontBusy,
-                onClick: () => void changeFontSize(-1),
-              }, 'A−'),
-              h('button', {
-                type: 'button', title: '增大字号', 'aria-label': '增大字号', disabled: fontBusy,
-                onClick: () => void changeFontSize(1),
-              }, 'A+')),
             h('div', { className: 'dshbot-tools' },
               action('history', '活动', toggle('activity'), panel === 'activity'),
               dot.browser && h('button', {
