@@ -249,8 +249,18 @@ export function createCloudBridge({
 
     if (isSse && upstream.body) {
       res.writeHead(upstream.status, { ...headers, connection: 'keep-alive', 'x-accel-buffering': 'no' })
-      Readable.fromWeb(upstream.body as unknown as NodeReadableStream).pipe(res)
-      res.on('close', () => controller.abort())
+      const stream = Readable.fromWeb(upstream.body as unknown as NodeReadableStream)
+      stream.on('error', () => {
+        if (!res.writableEnded) res.end()
+      })
+      res.on('error', () => {
+        stream.destroy()
+      })
+      stream.pipe(res)
+      res.on('close', () => {
+        stream.destroy()
+        try { controller.abort() } catch { /* ignore */ }
+      })
       return
     }
 

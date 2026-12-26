@@ -11,19 +11,13 @@ interface BrowserStatus {
   remoteHealthy: boolean | null
 }
 
-function CloseIcon(): unknown {
-  return h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-    h('line', { x1: 18, y1: 6, x2: 6, y2: 18 }),
-    h('line', { x1: 6, y1: 6, x2: 18, y2: 18 }))
-}
-
 function RefreshIcon(): unknown {
   return h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('polyline', { points: '23 4 23 10 17 10' }),
     h('path', { d: 'M20.49 15a9 9 0 1 1-2.12-9.36L23 10' }))
 }
 
-export function BrowserPanel({ onClose }: { onClose: () => void }): unknown {
+export function BrowserPanel(): unknown {
   const [status, setStatus] = React.useState<BrowserStatus | null>(null)
   const [note, setNote] = React.useState('')
   const [error, setError] = React.useState<unknown>(null)
@@ -50,23 +44,16 @@ export function BrowserPanel({ onClose }: { onClose: () => void }): unknown {
     }
   }
 
-  return h('aside', { className: 'v4-drawer', 'aria-label': '云浏览器' },
-    h('div', { className: 'v4-drawer-head' },
-      h('strong', null, '云浏览器'),
+  return h('div', { className: 'v4-rs-pane' },
+    h('div', { className: 'v4-rs-subhead' },
+      h('span', { className: 'v4-rs-subtitle' }, '云浏览器'),
       h('button', {
         type: 'button',
         className: 'v4-drawer-icon-btn',
         title: '刷新',
         'aria-label': '刷新',
         onClick: () => void refresh(),
-      }, h(RefreshIcon)),
-      h('button', {
-        type: 'button',
-        className: 'v4-drawer-icon-btn',
-        title: '关闭侧边栏',
-        'aria-label': '关闭',
-        onClick: onClose,
-      }, h(CloseIcon))),
+      }, h(RefreshIcon))),
     h('div', { className: 'v4-run-detail' },
       error && h(ErrorBanner, { error, fallbackLayer: 'browser', compact: true, onDismiss: () => setError(null) }),
       note && h('div', { className: 'v4-drawer-card v4-muted' }, note),

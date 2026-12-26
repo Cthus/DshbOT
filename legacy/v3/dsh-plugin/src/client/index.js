@@ -1005,13 +1005,19 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const shortQuote = (value, max = 60) => {
+        const flat = String(value || '').replace(/\s+/g, ' ').trim()
+        if (!flat) return ''
+        return flat.length > max ? flat.slice(0, max - 1).trimEnd() + '…' : flat
+      }
+
       const startReply = message => {
         const rawActivity = message.activityId && message.activityId !== 'all'
           ? message.activityId
           : (activityId && activityId !== 'all' ? activityId : (dot.activeActivityId || activities[0]?.id || ''))
         setReplyTo({
           turn: message.turn,
-          excerpt: String(message.text || '').replace(/\s+/g, ' ').trim().slice(0, 140) || '（图片）',
+          excerpt: shortQuote(message.text, 60) || '（图片）',
           activityId: rawActivity,
         })
         setFailure('')
@@ -1093,7 +1099,7 @@ window.__ModuleLoader__.load({
                     onClick: () => onSwitchActivity?.(message.activityId),
                   }, actTitle),
                   h('div', { className: 'dshbot-msg is-' + message.role },
-                    message.replyTo?.excerpt && h('div', { className: 'dshbot-quote' }, '回复：' + message.replyTo.excerpt),
+                    message.replyTo?.excerpt && h('div', { className: 'dshbot-quote', title: message.replyTo.excerpt }, '回复：' + shortQuote(message.replyTo.excerpt, 60)),
                     message.role === 'assistant'
                       ? h(SafeMarkdown, { text: message.text })
                       : h(React.Fragment, null,
@@ -1105,7 +1111,7 @@ window.__ModuleLoader__.load({
                 }, '回复'))
             }),
             pending.map(message => h('div', { key: message.key, className: 'dshbot-msg is-user' },
-              message.replyTo?.excerpt && h('div', { className: 'dshbot-quote' }, '回复：' + message.replyTo.excerpt),
+              message.replyTo?.excerpt && h('div', { className: 'dshbot-quote', title: message.replyTo.excerpt }, '回复：' + shortQuote(message.replyTo.excerpt, 60)),
               h(MessageImages, { images: message.images }),
               message.text ? h(React.Fragment, null, message.text) : null)),
             showStream && h('div', { key: 'stream', className: 'dshbot-msg is-assistant', 'data-streaming': true },
@@ -1184,7 +1190,7 @@ window.__ModuleLoader__.load({
           imageNote && h('div', { className: 'dshbot-image-note', role: 'status' }, imageNote),
           replyTo && h('div', { className: 'dshbot-reply-bar', role: 'group', 'aria-label': '回复消息' },
             h('div', { className: 'dshbot-reply-text' },
-              h('strong', null, '回复'), h('span', null, replyTo.excerpt)),
+              h('strong', null, '回复'), h('span', { title: replyTo.excerpt }, shortQuote(replyTo.excerpt, 60))),
             h('label', { className: 'dshbot-reply-activity' },
               h('span', null, '归入活动'),
               h('select', {
@@ -1518,7 +1524,7 @@ window.__ModuleLoader__.load({
 
     function Mailbox({ dot, onClose }) {
       const [mailbox, setMailbox] = React.useState(dot.mailbox || null)
-      const [zone, setZone] = React.useState(null)
+      const [zone, setZone] = React.useState(undefined)
       const [failure, setFailure] = React.useState('')
       const [note, setNote] = React.useState('')
       const [busy, setBusy] = React.useState(false)
@@ -1569,7 +1575,7 @@ window.__ModuleLoader__.load({
         result => { apply(result); setNote(result.delivered ? `收到 ${result.delivered} 封新邮件` : '没有新邮件') })
       const modes = { imap: 'IMAP 邮箱', domain: '自有域名', local: '本地虚拟邮箱' }
       const time = value => value
-        ? new Date(value).toLocaleString('zh-CN', { timeZone: zone, hour12: false })
+        ? new Date(value).toLocaleString('zh-CN', { timeZone: zone || undefined, hour12: false })
         : '尚未检查'
       return h('div', { className: 'dshbot-mail-panel' },
         h('div', { className: 'dshbot-dialog-head' }, h('h2', null, '独立邮箱'),
@@ -1607,7 +1613,7 @@ window.__ModuleLoader__.load({
               h('p', null, message.text || '（无正文）'),
               h('div', { className: 'dshbot-mail-actions' },
                 h('small', { className: 'dshbot-muted' }, (message.direction === 'in' ? '来信' : '已发送')
-                  + ' · ' + new Date(message.at).toLocaleString('zh-CN', { timeZone: zone, hour12: false })),
+                  + ' · ' + new Date(message.at).toLocaleString('zh-CN', { timeZone: zone || undefined, hour12: false })),
                 message.direction === 'in' && message.from && h('button', {
                   type: 'button', className: 'dshbot-ghost', disabled: busy, onClick: () => startReply(message),
                 }, '回复'))))))
@@ -2849,13 +2855,6 @@ window.__ModuleLoader__.load({
         h('header', { className: 'dshbot-chat-head' },
           h('button', { className: 'dshbot-profile', title: 'Dot 资料与服务器状态', 'aria-haspopup': 'dialog', onClick: () => setPrefs('profile') },
             h(Face, { value: dot.emoji }), h('strong', null, dot.name)),
-          activities.length > 0 && h('div', { className: 'dshbot-activity-pick' },
-            h('select', {
-              'aria-label': '筛选活动视图', title: '默认显示全部对话，也可按活动筛选', value: activityId || 'all',
-              onChange: event => chooseActivity(event.target.value),
-            },
-              h('option', { value: 'all' }, '全部对话'),
-              activities.map(item => h('option', { key: item.id, value: item.id }, item.title)))),
           h('div', { className: 'dshbot-head-actions' },
             h('div', { className: 'dshbot-tools' },
               action('history', '活动', toggle('activity'), panel === 'activity'),
@@ -3092,8 +3091,7 @@ window.__ModuleLoader__.load({
 .dshbot-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:16px;padding:16px;border:1px solid color-mix(in oklab,currentColor 15%,transparent);border-radius:12px}
 .dshbot-stat{display:grid;gap:5px}
 .dshbot-stat span{font-size:12px;opacity:.65}
-.dshbot-glyph{display:inline-flex;align-items:center;justify-content:center;border-radius:8px;padding:5px;cursor:pointer;color:inherit;opacity:.72}
-.dshbot-glyph:hover{opacity:1;background:color-mix(in oklab,currentColor 8%,transparent)}
+.dshbot-glyph{display:inline-flex;align-items:center;justify-content:center;color:inherit}
 .dshbot-page{--dot-bg:light-dark(#f6f6f7,#0d0d0f);--dot-surface:light-dark(#ffffff,#161618);--dot-elevated:light-dark(#f2f2f4,#1f1f23);--dot-soft:light-dark(#ececef,#252529);--dot-line:light-dark(rgba(0,0,0,.07),rgba(255,255,255,.08));--dot-muted:light-dark(#6b6b73,#9b9ba4);--dot-ink:light-dark(#141416,#f2f2f4);--dot-cta-bg:light-dark(#141416,#f4f4f6);--dot-cta-ink:light-dark(#ffffff,#111113);display:flex;height:100%;min-height:0;background:var(--dot-bg);color:var(--dot-ink);position:relative;isolation:isolate;container:dshbot / inline-size}
 .dshbot-chat{display:grid;flex:1;container:chat / inline-size;grid-template-rows:auto minmax(0,1fr);min-height:0;min-width:0;background:var(--dot-bg);color:var(--dot-ink)}
 .dshbot-chat-head{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;box-sizing:border-box;min-height:56px;padding:10px max(16px,calc(50% - 390px));background:color-mix(in oklab,var(--dot-bg) 82%,transparent);backdrop-filter:blur(14px);z-index:4}
@@ -3471,11 +3469,11 @@ window.__ModuleLoader__.load({
 .dshbot-reply-btn{flex:none;border:0;background:transparent;color:inherit;font:inherit;font-size:12px;opacity:0;padding:4px 6px;border-radius:6px;cursor:pointer}
 .dshbot-msg-row:hover .dshbot-reply-btn,.dshbot-reply-btn:focus-visible{opacity:.65}
 .dshbot-reply-btn:hover{background:color-mix(in oklab,currentColor 8%,transparent);opacity:1}
-.dshbot-quote{border-left:3px solid color-mix(in oklab,currentColor 35%,transparent);padding:2px 0 2px 8px;margin-bottom:6px;font-size:.9em;opacity:.7;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;max-width:100%}
+.dshbot-quote{border-left:3px solid color-mix(in oklab,currentColor 35%,transparent);padding:2px 0 2px 8px;margin-bottom:6px;font-size:.9em;opacity:.7;white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .dshbot-reply-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:7px 10px;border-radius:14px;background:light-dark(#f3f4f6,#232325);font-size:12px;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden}
 .dshbot-reply-text{display:flex;align-items:baseline;gap:6px;min-width:0;flex:1 1 160px;overflow:hidden;white-space:nowrap}
 .dshbot-reply-text strong{flex:none}
-.dshbot-reply-text span{min-width:0;overflow:hidden;text-overflow:ellipsis;opacity:.75}
+.dshbot-reply-text span{display:block;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.75}
 .dshbot-reply-activity{display:flex;align-items:center;gap:4px;flex:none;margin-left:auto}
 .dshbot-reply-activity span{opacity:.65}
 .dshbot-reply-activity select{font:inherit;background:light-dark(#fff,#17171a);border:1px solid var(--dot-line);border-radius:8px;padding:3px 6px;color:inherit;max-width:130px}

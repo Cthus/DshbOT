@@ -12,12 +12,6 @@ const STATUS_LABEL: Record<string, string> = {
   interrupted: '已中断',
 }
 
-function CloseIcon(): unknown {
-  return h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-    h('line', { x1: 18, y1: 6, x2: 6, y2: 18 }),
-    h('line', { x1: 6, y1: 6, x2: 18, y2: 18 }))
-}
-
 function BackIcon(): unknown {
   return h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('polyline', { points: '15 18 9 12 15 6' }))
@@ -37,32 +31,23 @@ function formatDuration(start: number, end: number | null): string {
 export interface RunDrawerProps {
   runs: Run[]
   topics: Topic[]
-  onClose: () => void
   markdownRenderer?: MarkdownRenderer
   labels?: MarkdownLabels
 }
 
-export function RunDrawer({ runs, topics, onClose, markdownRenderer, labels }: RunDrawerProps): unknown {
+export function RunDrawer({ runs, topics, markdownRenderer, labels }: RunDrawerProps): unknown {
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const selected = runs.find((r) => r.id === selectedId) || null
   const topicName = (id: string | null): string => (id ? (topics.find((t) => t.id === id)?.title || '') : '')
 
-  return h('aside', { className: 'v4-drawer', 'aria-label': '运行记录' },
-    h('div', { className: 'v4-drawer-head' },
-      selected && h('button', {
+  return h('div', { className: 'v4-rs-pane' },
+    selected && h('div', { className: 'v4-rs-subhead' },
+      h('button', {
         type: 'button',
         className: 'v4-drawer-back',
         onClick: () => setSelectedId(null),
       }, h(BackIcon), h('span', null, '返回')),
-      h('strong', null, selected ? '运行详情' : '运行记录'),
-      !selected && runs.length > 0 && h('span', { className: 'v4-tab-badge' }, runs.length),
-      h('button', {
-        type: 'button',
-        className: 'v4-drawer-icon-btn',
-        title: '关闭侧边栏',
-        'aria-label': '关闭',
-        onClick: onClose,
-      }, h(CloseIcon))),
+      h('span', { className: 'v4-rs-subtitle' }, '运行详情')),
     selected
       ? h('div', { className: 'v4-run-detail' },
         h('div', { className: 'v4-drawer-card' },

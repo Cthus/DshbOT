@@ -125,7 +125,7 @@ for i in $(seq 1 30); do
     echo "[dshbot] Service is healthy!"
     echo "[dshbot] Next step (local DSH machine):"
     echo "  1. Forward port ${ACTIVE_PORT} (if remote) via SSH tunnel or Connect-DshbOT.ps1."
-    echo "  2. Run local/access/Setup-Bridge.ps1 (Windows) or local/access/setup-bridge.sh (macOS/Linux)"
+    echo "  2. Run scripts/access/Setup-Bridge.ps1 (Windows) or scripts/access/setup-bridge.sh (macOS/Linux)"
     echo "     using the DSHBOT_API_TOKEN stored in $ROOT_DIR/.env."
     echo "  (Token is stored securely in .env and was not printed.)"
     exit 0

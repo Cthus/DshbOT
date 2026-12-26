@@ -24,12 +24,6 @@ interface MailboxResponse {
   messages?: MailItem[]
 }
 
-function CloseIcon(): unknown {
-  return h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-    h('line', { x1: 18, y1: 6, x2: 6, y2: 18 }),
-    h('line', { x1: 6, y1: 6, x2: 18, y2: 18 }))
-}
-
 function RefreshIcon(): unknown {
   return h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('polyline', { points: '23 4 23 10 17 10' }),
@@ -42,7 +36,7 @@ function MailIcon(): unknown {
     h('polyline', { points: '22 6 12 13 2 6' }))
 }
 
-export function MailboxPanel({ onClose }: { onClose: () => void }): unknown {
+export function MailboxPanel(): unknown {
   const [mailbox, setMailbox] = React.useState<MailboxStatus | null>(null)
   const [items, setItems] = React.useState<MailItem[]>([])
   const [to, setTo] = React.useState('')
@@ -80,23 +74,16 @@ export function MailboxPanel({ onClose }: { onClose: () => void }): unknown {
     }
   }
 
-  return h('aside', { className: 'v4-drawer', 'aria-label': '独立邮箱' },
-    h('div', { className: 'v4-drawer-head' },
-      h('strong', null, '独立邮箱'),
+  return h('div', { className: 'v4-rs-pane' },
+    h('div', { className: 'v4-rs-subhead' },
+      h('span', { className: 'v4-rs-subtitle' }, '独立邮箱'),
       h('button', {
         type: 'button',
         className: 'v4-drawer-icon-btn',
         title: '刷新',
         'aria-label': '刷新',
         onClick: () => void refresh(),
-      }, h(RefreshIcon)),
-      h('button', {
-        type: 'button',
-        className: 'v4-drawer-icon-btn',
-        title: '关闭侧边栏',
-        'aria-label': '关闭',
-        onClick: onClose,
-      }, h(CloseIcon))),
+      }, h(RefreshIcon))),
     h('div', { className: 'v4-run-detail' },
       mailbox && h('div', { className: 'v4-drawer-card' },
         h('div', { className: 'v4-drawer-card-label' }, '邮箱状态'),
