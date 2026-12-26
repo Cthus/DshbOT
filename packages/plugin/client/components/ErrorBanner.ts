@@ -1,9 +1,10 @@
 import React from 'react'
-import { normalizeClientError } from '../api.js'
+import type { ErrorLayer } from '@dshbot/protocol'
+import { normalizeClientError } from '../api.ts'
 
 const h = React.createElement
 
-const LAYER_LABELS = {
+const LAYER_LABELS: Record<string, string> = {
   client: '前端面板',
   bridge: '本地桥接',
   server: '云端服务',
@@ -15,14 +16,21 @@ const LAYER_LABELS = {
   scheduler: '定时调度',
 }
 
-export function ErrorBanner({ error, fallbackLayer = 'client', onDismiss, compact = false }) {
+export interface ErrorBannerProps {
+  error: unknown
+  fallbackLayer?: ErrorLayer
+  onDismiss?: () => void
+  compact?: boolean
+}
+
+export function ErrorBanner({ error, fallbackLayer = 'client', onDismiss, compact = false }: ErrorBannerProps): unknown {
   const [expanded, setExpanded] = React.useState(false)
   const [copied, setCopied] = React.useState(false)
   const env = normalizeClientError(error, fallbackLayer)
   if (!env) return null
 
   const layerLabel = LAYER_LABELS[env.layer] || env.layer || '未知模块'
-  const copyText = () => {
+  const copyText = (): void => {
     const payload = {
       layer: env.layer,
       layerLabel,

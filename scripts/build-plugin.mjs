@@ -8,7 +8,7 @@ const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(join(rootDir, 'packages', 'package.json'))
 const esbuild = require('esbuild')
 
-const entry = join(rootDir, 'packages', 'plugin', 'client', 'entry.js')
+const entry = join(rootDir, 'packages', 'plugin', 'client', 'entry.ts')
 const outFile = join(rootDir, 'packages', 'plugin', 'dist', 'client.js')
 
 const result = await esbuild.build({

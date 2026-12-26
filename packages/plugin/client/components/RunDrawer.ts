@@ -1,41 +1,51 @@
 import React from 'react'
-import { SafeMarkdown } from './Markdown.js'
+import type { Run, Topic } from '@dshbot/protocol'
+import type { MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives'
+import { SafeMarkdown, type MarkdownRenderer } from './Markdown.ts'
 
 const h = React.createElement
 
-const STATUS_LABEL = {
+const STATUS_LABEL: Record<string, string> = {
   running: '进行中',
   completed: '已完成',
   error: '失败',
   interrupted: '已中断',
 }
 
-function CloseIcon() {
+function CloseIcon(): unknown {
   return h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('line', { x1: 18, y1: 6, x2: 6, y2: 18 }),
     h('line', { x1: 6, y1: 6, x2: 18, y2: 18 }))
 }
 
-function BackIcon() {
+function BackIcon(): unknown {
   return h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('polyline', { points: '15 18 9 12 15 6' }))
 }
 
-function ActivityIcon() {
+function ActivityIcon(): unknown {
   return h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('polyline', { points: '22 12 18 12 15 21 9 3 6 12 2 12' }))
 }
 
-function formatDuration(start, end) {
+function formatDuration(start: number, end: number | null): string {
   if (!start || !end || end < start) return ''
-  const sec = ((end - start) / 1000)
+  const sec = (end - start) / 1000
   return sec < 60 ? `${sec.toFixed(1)}s` : `${Math.floor(sec / 60)}m${Math.round(sec % 60)}s`
 }
 
-export function RunDrawer({ runs, topics, onClose, markdownRenderer, labels }) {
-  const [selectedId, setSelectedId] = React.useState(null)
+export interface RunDrawerProps {
+  runs: Run[]
+  topics: Topic[]
+  onClose: () => void
+  markdownRenderer?: MarkdownRenderer
+  labels?: MarkdownLabels
+}
+
+export function RunDrawer({ runs, topics, onClose, markdownRenderer, labels }: RunDrawerProps): unknown {
+  const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const selected = runs.find((r) => r.id === selectedId) || null
-  const topicName = (id) => id ? (topics.find((t) => t.id === id)?.title || '') : ''
+  const topicName = (id: string | null): string => (id ? (topics.find((t) => t.id === id)?.title || '') : '')
 
   return h('aside', { className: 'v4-drawer', 'aria-label': '运行记录' },
     h('div', { className: 'v4-drawer-head' },

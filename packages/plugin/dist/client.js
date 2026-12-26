@@ -36,7 +36,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// packages/plugin/client/entry.js
+// packages/plugin/client/entry.ts
 var entry_exports = {};
 __export(entry_exports, {
   apply: () => apply,
@@ -46,12 +46,20 @@ module.exports = __toCommonJS(entry_exports);
 var import_react10 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 
-// packages/plugin/client/App.js
+// packages/plugin/client/App.ts
 var import_react9 = __toESM(require("react"), 1);
 
-// packages/plugin/client/api.js
+// packages/plugin/client/api.ts
 var API_BASE = "/dshbot-api/v4";
 var ClientApiError = class extends Error {
+  code;
+  layer;
+  status;
+  hint;
+  requestId;
+  timestamp;
+  details;
+  mismatch;
   constructor(envelope) {
     super(envelope.error || "\u8BF7\u6C42\u5931\u8D25");
     this.name = "ClientApiError";
@@ -87,54 +95,65 @@ async function api(path, { method = "GET", body, signal } = {}) {
       body: body === void 0 ? void 0 : JSON.stringify(body)
     });
   } catch (err) {
+    const errObj = err instanceof Error ? err : null;
     throw new ClientApiError({
-      error: `\u65E0\u6CD5\u8FDE\u63A5\u5230\u672C\u5730 DSH \u6865\u63A5\uFF08${err?.message || "\u7F51\u7EDC\u9519\u8BEF"}\uFF09`,
+      error: `\u65E0\u6CD5\u8FDE\u63A5\u5230\u672C\u5730 DSH \u6865\u63A5\uFF08${errObj?.message || "\u7F51\u7EDC\u9519\u8BEF"}\uFF09`,
       code: "client_network_error",
       layer: "client",
       status: 0,
       hint: "\u8BF7\u786E\u8BA4\u672C\u5730 DSH \u670D\u52A1\u6B63\u5728\u8FD0\u884C\u3001\u9875\u9762\u672A\u65AD\u7F51\uFF0C\u7136\u540E\u5237\u65B0\u9875\u9762\u91CD\u8BD5",
       timestamp: Date.now(),
-      details: { method, path, errorName: err?.name || "Error" }
+      details: { method, path, errorName: errObj?.name || "Error" }
     });
   }
   const mismatch = res.headers.get("x-dshbot-version-mismatch") === "1";
   const headerReqId = res.headers.get("x-dshbot-request-id") || "";
-  const data = await res.json().catch(() => ({}));
+  const raw = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const inferredLayer = data.layer || (res.status >= 502 && res.status <= 504 ? "bridge" : "server");
+    const inferredLayer = raw.layer || (res.status >= 502 && res.status <= 504 ? "bridge" : "server");
     throw new ClientApiError({
-      error: data.error || `HTTP ${res.status}`,
-      code: data.code || `http_${res.status}`,
+      error: typeof raw.error === "string" ? raw.error : `HTTP ${res.status}`,
+      code: typeof raw.code === "string" ? raw.code : `http_${res.status}`,
       layer: inferredLayer,
-      status: data.status || res.status,
-      hint: data.hint || (mismatch ? "\u524D\u540E\u7AEF\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u786E\u8BA4\u672C\u5730\u63D2\u4EF6\u548C\u4E91\u7AEF\u670D\u52A1\u5747\u4E3A v4" : ""),
-      requestId: data.requestId || headerReqId,
-      timestamp: data.timestamp || Date.now(),
+      status: typeof raw.status === "number" ? raw.status : res.status,
+      hint: typeof raw.hint === "string" ? raw.hint : mismatch ? "\u524D\u540E\u7AEF\u7248\u672C\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u786E\u8BA4\u672C\u5730\u63D2\u4EF6\u548C\u4E91\u7AEF\u670D\u52A1\u5747\u4E3A v4" : "",
+      requestId: typeof raw.requestId === "string" ? raw.requestId : headerReqId,
+      timestamp: typeof raw.timestamp === "number" ? raw.timestamp : Date.now(),
       mismatch,
       details: {
         method,
         path,
-        ...data.details && typeof data.details === "object" ? data.details : {}
+        ...raw.details && typeof raw.details === "object" ? raw.details : {}
       }
     });
   }
-  return { data, mismatch };
+  return { data: raw, mismatch };
 }
 function normalizeClientError(err, fallbackLayer = "client") {
   if (!err) return null;
   if (err instanceof ClientApiError) return err.toEnvelope();
   if (typeof err === "string") {
-    return { error: err, code: "error", layer: fallbackLayer, status: 0, hint: "", requestId: "", timestamp: Date.now(), details: null };
+    return {
+      error: err,
+      code: "error",
+      layer: fallbackLayer,
+      status: 0,
+      hint: "",
+      requestId: "",
+      timestamp: Date.now(),
+      details: null
+    };
   }
+  const obj = err;
   return {
-    error: err.message || String(err),
-    code: err.code || "error",
-    layer: err.layer || fallbackLayer,
-    status: err.status || 0,
-    hint: err.hint || "",
-    requestId: err.requestId || "",
-    timestamp: err.timestamp || Date.now(),
-    details: err.details || null
+    error: obj.message || String(err),
+    code: obj.code || "error",
+    layer: obj.layer || fallbackLayer,
+    status: obj.status || 0,
+    hint: obj.hint || "",
+    requestId: obj.requestId || "",
+    timestamp: obj.timestamp || Date.now(),
+    details: obj.details || null
   };
 }
 function subscribeEvents(handlers, { onError, onOpen } = {}) {
@@ -152,7 +171,7 @@ function subscribeEvents(handlers, { onError, onOpen } = {}) {
   return () => es.close();
 }
 
-// packages/plugin/client/components/Markdown.js
+// packages/plugin/client/components/Markdown.ts
 var import_react = __toESM(require("react"), 1);
 var h = import_react.default.createElement;
 var MarkdownBoundary = class extends import_react.default.Component {
@@ -183,7 +202,7 @@ function SafeMarkdown({ text, renderer, labels }) {
   return h(MarkdownBoundary, { text, renderer, labels });
 }
 
-// packages/plugin/client/components/MessageItem.js
+// packages/plugin/client/components/MessageItem.ts
 var import_react2 = __toESM(require("react"), 1);
 var h2 = import_react2.default.createElement;
 var COLLAPSE_THRESHOLD = 1800;
@@ -213,8 +232,8 @@ function ReplyIcon() {
 }
 function RunActivity({ run }) {
   const [open, setOpen] = import_react2.default.useState(false);
-  const steps = run?.steps || [];
-  const plan = run?.plan || [];
+  const steps = run.steps || [];
+  const plan = run.plan || [];
   if (steps.length === 0 && plan.length === 0) return null;
   const summary = steps.length > 0 ? `\u5DF2\u6267\u884C ${steps.length} \u4E2A\u5DE5\u5177\u6B65\u9AA4` : `\u5DF2\u5B8C\u6210 ${plan.length} \u9879\u8BA1\u5212`;
   return h2(
@@ -249,7 +268,16 @@ function RunActivity({ run }) {
     )
   );
 }
-function MessageItem({ message, run, topicTitle, onSelectTopic, onReply, onJumpTo, markdownRenderer, labels }) {
+function MessageItem({
+  message,
+  run,
+  topicTitle,
+  onSelectTopic,
+  onReply,
+  onJumpTo,
+  markdownRenderer,
+  labels
+}) {
   const [expanded, setExpanded] = import_react2.default.useState(false);
   const [copied, setCopied] = import_react2.default.useState(false);
   const isLong = message.role === "assistant" && message.content.length > COLLAPSE_THRESHOLD;
@@ -327,7 +355,7 @@ function MessageItem({ message, run, topicTitle, onSelectTopic, onReply, onJumpT
   );
 }
 
-// packages/plugin/client/components/Composer.js
+// packages/plugin/client/components/Composer.ts
 var import_react3 = __toESM(require("react"), 1);
 var h3 = import_react3.default.createElement;
 function PlusIcon() {
@@ -367,7 +395,7 @@ function readFilesAsAttachments(files) {
     };
     reader.onerror = () => resolve(null);
     reader.readAsDataURL(file);
-  }))).then((list) => list.filter(Boolean));
+  }))).then((list) => list.filter((item) => item !== null));
 }
 function Composer({
   draft,
@@ -537,7 +565,7 @@ function Composer({
   );
 }
 
-// packages/plugin/client/components/RunDrawer.js
+// packages/plugin/client/components/RunDrawer.ts
 var import_react4 = __toESM(require("react"), 1);
 var h4 = import_react4.default.createElement;
 var STATUS_LABEL = {
@@ -702,10 +730,10 @@ function RunDrawer({ runs, topics, onClose, markdownRenderer, labels }) {
   );
 }
 
-// packages/plugin/client/components/MailboxPanel.js
+// packages/plugin/client/components/MailboxPanel.ts
 var import_react6 = __toESM(require("react"), 1);
 
-// packages/plugin/client/components/ErrorBanner.js
+// packages/plugin/client/components/ErrorBanner.ts
 var import_react5 = __toESM(require("react"), 1);
 var h5 = import_react5.default.createElement;
 var LAYER_LABELS = {
@@ -779,7 +807,7 @@ function ErrorBanner({ error, fallbackLayer = "client", onDismiss, compact = fal
   );
 }
 
-// packages/plugin/client/components/MailboxPanel.js
+// packages/plugin/client/components/MailboxPanel.ts
 var h6 = import_react6.default.createElement;
 function CloseIcon2() {
   return h6(
@@ -925,7 +953,7 @@ function MailboxPanel({ onClose }) {
   );
 }
 
-// packages/plugin/client/components/BrowserPanel.js
+// packages/plugin/client/components/BrowserPanel.ts
 var import_react7 = __toESM(require("react"), 1);
 var h7 = import_react7.default.createElement;
 function CloseIcon3() {
@@ -1020,19 +1048,40 @@ function BrowserPanel({ onClose }) {
   );
 }
 
-// packages/plugin/client/components/SettingsModal.js
+// packages/plugin/client/components/SettingsModal.ts
 var import_react8 = __toESM(require("react"), 1);
 var h8 = import_react8.default.createElement;
-function SettingsModal({ dot, memories, schedules, topics, onSaveDot, onAddMemory, onDeleteMemory, onAddSchedule, onDeleteSchedule, onClose }) {
+function SettingsModal({
+  dot,
+  memories,
+  schedules,
+  topics,
+  onSaveDot,
+  onAddMemory,
+  onDeleteMemory,
+  onAddSchedule,
+  onDeleteSchedule,
+  onClose
+}) {
   const [tab, setTab] = import_react8.default.useState("profile");
   const [name, setName] = import_react8.default.useState(dot?.name || "Dot");
   const [memText, setMemText] = import_react8.default.useState("");
   const [schName, setSchName] = import_react8.default.useState("");
   const [schTime, setSchTime] = import_react8.default.useState("09:00");
   const [schPrompt, setSchPrompt] = import_react8.default.useState("");
+  const tabs = [
+    ["profile", "\u8D44\u6599"],
+    ["memories", `\u8BB0\u5FC6 (${memories.length})`],
+    ["schedules", `\u5B9A\u65F6 (${schedules.length})`]
+  ];
   return h8(
     "div",
-    { className: "v4-scrim", onClick: (e) => e.target === e.currentTarget && onClose() },
+    {
+      className: "v4-scrim",
+      onClick: (e) => {
+        if (e.target === e.currentTarget) onClose();
+      }
+    },
     h8(
       "div",
       { className: "v4-modal", role: "dialog", "aria-label": "DshbOT \u8BBE\u7F6E" },
@@ -1045,7 +1094,7 @@ function SettingsModal({ dot, memories, schedules, topics, onSaveDot, onAddMemor
       h8(
         "div",
         { className: "v4-tabs" },
-        [["profile", "\u8D44\u6599"], ["memories", `\u8BB0\u5FC6 (${memories.length})`], ["schedules", `\u5B9A\u65F6 (${schedules.length})`]].map(([id, label]) => h8("button", {
+        tabs.map(([id, label]) => h8("button", {
           key: id,
           type: "button",
           className: `v4-tab${tab === id ? " is-on" : ""}`,
@@ -1062,13 +1111,17 @@ function SettingsModal({ dot, memories, schedules, topics, onSaveDot, onAddMemor
             "label",
             null,
             "\u540D\u5B57",
-            h8("input", { value: name, maxLength: 40, onChange: (e) => setName(e.target.value) })
+            h8("input", {
+              value: name,
+              maxLength: 40,
+              onChange: (e) => setName(e.target.value)
+            })
           ),
           h8("div", { className: "v4-muted" }, `\u5F53\u524D\u8BDD\u9898\u6570\uFF1A${topics.length}`),
           h8("button", {
             type: "button",
             className: "v4-primary-btn",
-            onClick: () => onSaveDot({ name: name.trim() || "Dot" })
+            onClick: () => void onSaveDot({ name: name.trim() || "Dot" })
           }, "\u4FDD\u5B58")
         ),
         tab === "memories" && h8(
@@ -1077,7 +1130,11 @@ function SettingsModal({ dot, memories, schedules, topics, onSaveDot, onAddMemor
           h8(
             "div",
             { className: "v4-inline-row" },
-            h8("input", { value: memText, placeholder: "\u6DFB\u52A0\u4E00\u6761\u957F\u671F\u8BB0\u5FC6\u2026", onChange: (e) => setMemText(e.target.value) }),
+            h8("input", {
+              value: memText,
+              placeholder: "\u6DFB\u52A0\u4E00\u6761\u957F\u671F\u8BB0\u5FC6\u2026",
+              onChange: (e) => setMemText(e.target.value)
+            }),
             h8("button", {
               type: "button",
               className: "v4-primary-btn",
@@ -1098,9 +1155,22 @@ function SettingsModal({ dot, memories, schedules, topics, onSaveDot, onAddMemor
         tab === "schedules" && h8(
           "div",
           { className: "v4-form-stack" },
-          h8("input", { value: schName, placeholder: "\u4EFB\u52A1\u540D\uFF08\u53EF\u9009\uFF09", onChange: (e) => setSchName(e.target.value) }),
-          h8("input", { value: schTime, placeholder: "HH:MM", onChange: (e) => setSchTime(e.target.value) }),
-          h8("textarea", { value: schPrompt, rows: 3, placeholder: "\u5230\u70B9\u8981\u6267\u884C\u7684\u4EFB\u52A1\u2026", onChange: (e) => setSchPrompt(e.target.value) }),
+          h8("input", {
+            value: schName,
+            placeholder: "\u4EFB\u52A1\u540D\uFF08\u53EF\u9009\uFF09",
+            onChange: (e) => setSchName(e.target.value)
+          }),
+          h8("input", {
+            value: schTime,
+            placeholder: "HH:MM",
+            onChange: (e) => setSchTime(e.target.value)
+          }),
+          h8("textarea", {
+            value: schPrompt,
+            rows: 3,
+            placeholder: "\u5230\u70B9\u8981\u6267\u884C\u7684\u4EFB\u52A1\u2026",
+            onChange: (e) => setSchPrompt(e.target.value)
+          }),
           h8("button", {
             type: "button",
             className: "v4-primary-btn",
@@ -1123,7 +1193,7 @@ function SettingsModal({ dot, memories, schedules, topics, onSaveDot, onAddMemor
   );
 }
 
-// packages/plugin/client/App.js
+// packages/plugin/client/App.ts
 var h9 = import_react9.default.createElement;
 function formatElapsed(ms) {
   const sec = Math.max(0, Math.floor(ms / 1e3));
@@ -1194,29 +1264,39 @@ function App({ markdownRenderer, labels }) {
     void loadBootstrap();
     return subscribeEvents({
       hello: (p) => setRunning(Boolean(p.running)),
-      "message.created": ({ message }) => {
+      "message.created": (p) => {
+        const message = p.message;
+        if (!message) return;
         setMessages((prev) => prev.some((m) => m.id === message.id) ? prev : [...prev, message]);
         if (message.role === "assistant") setStreamText("");
       },
-      "run.started": ({ run }) => {
+      "run.started": (p) => {
+        const run = p.run;
+        if (!run) return;
         setRunning(true);
         setStreamText("");
         setRuns((prev) => [run, ...prev.filter((r) => r.id !== run.id)]);
       },
-      "run.delta": ({ delta }) => {
+      "run.delta": (p) => {
+        const delta = typeof p.delta === "string" ? p.delta : "";
         setStreamText((prev) => prev + delta);
       },
-      "run.updated": ({ run }) => {
+      "run.updated": (p) => {
+        const run = p.run;
+        if (!run) return;
         setRuns((prev) => [run, ...prev.filter((r) => r.id !== run.id)]);
         if (run.status !== "running") {
           setRunning(false);
           setStreamText("");
         }
       },
-      "topic.updated": ({ topics: next }) => setTopics(next || []),
-      "memory.updated": ({ memories: next }) => setMemories(next || []),
-      "schedule.updated": ({ schedules: next }) => setSchedules(next || []),
-      "dot.updated": ({ dot: next }) => next && setDot(next)
+      "topic.updated": (p) => setTopics(p.topics || []),
+      "memory.updated": (p) => setMemories(p.memories || []),
+      "schedule.updated": (p) => setSchedules(p.schedules || []),
+      "dot.updated": (p) => {
+        const next = p.dot;
+        if (next) setDot(next);
+      }
     }, {
       onOpen: () => setConnected(true),
       onError: () => setConnected(false)
@@ -1366,9 +1446,11 @@ function App({ markdownRenderer, labels }) {
           messages.map((msg) => h9(MessageItem, {
             key: msg.id,
             message: msg,
-            run: msg.runId ? runMap.get(msg.runId) : null,
-            topicTitle: topicFilter === "all" && msg.topicId ? topicMap.get(msg.topicId) : "",
-            onSelectTopic: (id) => id && void changeFilter(id),
+            run: msg.runId ? runMap.get(msg.runId) || null : null,
+            topicTitle: topicFilter === "all" && msg.topicId ? topicMap.get(msg.topicId) || "" : "",
+            onSelectTopic: (id) => {
+              if (id) void changeFilter(id);
+            },
             onReply: (m) => {
               const flat = m.content.replace(/\s+/g, " ").trim();
               setReplyTo({ id: m.id, excerpt: (flat.length > 60 ? flat.slice(0, 59).trimEnd() + "\u2026" : flat) || "\uFF08\u56FE\u7247\uFF09" });
@@ -1381,7 +1463,7 @@ function App({ markdownRenderer, labels }) {
           running && h9(
             "div",
             { className: "v4-stream-wrap" },
-            activeRun?.steps?.length > 0 && h9(
+            activeRun?.steps?.length && activeRun.steps.length > 0 && h9(
               "div",
               { className: "v4-activity-list" },
               activeRun.steps.slice(-4).map((s, i) => h9(
@@ -1454,7 +1536,7 @@ function App({ markdownRenderer, labels }) {
 // packages/plugin/client/styles.css
 var styles_default = ".v4-shell {\n  --bg: light-dark(#ffffff, #111114);\n  --surface: light-dark(#ffffff, #18181c);\n  --soft: light-dark(#f4f6f9, #222228);\n  --soft-hover: light-dark(#ebeef4, #2a2a32);\n  --line: light-dark(#e5e7eb, #2c2c35);\n  --line-strong: light-dark(#d1d5db, #3b3b46);\n  --ink: light-dark(#111827, #f3f4f6);\n  --muted: light-dark(#6b7280, #9ca3af);\n  --muted-2: light-dark(#9ca3af, #6b7280);\n  --accent: light-dark(#2563eb, #3b82f6);\n  --accent-ink: #ffffff;\n  --accent-soft: light-dark(#eef4ff, #1e2b42);\n  --accent-line: light-dark(#dbeafe, #2d3f5e);\n  --user-bg: light-dark(#e8f1ff, #1e2b42);\n  --user-ink: light-dark(#111827, #f3f4f6);\n  --cta: light-dark(#18181b, #f4f4f6);\n  --cta-ink: light-dark(#ffffff, #111114);\n  --shadow-card: light-dark(0 2px 12px rgba(15, 23, 42, 0.05), 0 4px 16px rgba(0, 0, 0, 0.35));\n  display: flex;\n  height: 100%;\n  min-height: 0;\n  background: var(--bg);\n  color: var(--ink);\n  font-size: 14px;\n  line-height: 1.5;\n}\n\n.v4-main {\n  flex: 1;\n  min-width: 0;\n  display: grid;\n  grid-template-rows: auto auto minmax(0, 1fr) auto;\n  background: var(--bg);\n}\n\n/* Header & Session Tabs */\n.v4-header-wrap {\n  background: var(--surface);\n  border-bottom: 1px solid var(--line);\n}\n\n.v4-head {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 10px 20px 6px;\n}\n\n.v4-brand {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.v4-title {\n  font-size: 15px;\n  font-weight: 600;\n  letter-spacing: -0.01em;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.v4-status-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  background: var(--soft);\n  color: var(--muted);\n  font-size: 11.5px;\n  font-weight: 500;\n}\n\n.v4-dot {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--muted-2);\n}\n\n.v4-dot.is-live {\n  background: #22c55e;\n}\n\n.v4-filter-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  background: var(--accent-soft);\n  color: var(--accent);\n  border: 1px solid var(--accent-line);\n  font-size: 11.5px;\n  font-weight: 500;\n  cursor: pointer;\n}\n\n.v4-head-spacer {\n  flex: 1;\n}\n\n.v4-head-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.v4-topic-select {\n  font: inherit;\n  font-size: 12px;\n  padding: 4px 10px;\n  border-radius: 8px;\n  border: 1px solid var(--line);\n  background: var(--surface);\n  color: var(--muted);\n  cursor: pointer;\n  outline: none;\n}\n\n.v4-topic-select:hover {\n  border-color: var(--line-strong);\n  color: var(--ink);\n}\n\n.v4-nav-tabs {\n  display: flex;\n  align-items: center;\n  gap: 18px;\n  padding: 0 20px;\n}\n\n.v4-nav-tab {\n  position: relative;\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  padding: 7px 2px 9px;\n  cursor: pointer;\n  transition: color 0.15s ease;\n}\n\n.v4-nav-tab:hover {\n  color: var(--ink);\n}\n\n.v4-nav-tab.is-active {\n  color: var(--ink);\n  font-weight: 600;\n}\n\n.v4-nav-tab.is-active::after {\n  content: '';\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  height: 2px;\n  border-radius: 2px 2px 0 0;\n  background: var(--accent);\n}\n\n.v4-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  margin-left: 5px;\n  padding: 0 6px;\n  height: 16px;\n  border-radius: 9999px;\n  background: var(--soft);\n  color: var(--muted);\n  font-size: 11px;\n  font-weight: 500;\n}\n\n/* Thread */\n.v4-thread {\n  overflow-y: auto;\n  padding: 20px 0 12px;\n  min-height: 0;\n}\n\n.v4-thread-inner {\n  display: flex;\n  flex-direction: column;\n  gap: 18px;\n  width: min(calc(100% - 32px), 780px);\n  margin-inline: auto;\n}\n\n.v4-center {\n  align-self: center;\n}\n\n.v4-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 64px 16px 32px;\n  gap: 8px;\n  color: var(--muted);\n}\n\n.v4-empty-glyph {\n  width: 40px;\n  height: 40px;\n  border-radius: 12px;\n  background: var(--soft);\n  color: var(--ink);\n  display: grid;\n  place-items: center;\n  margin-bottom: 4px;\n}\n\n.v4-empty-title {\n  font-size: 15px;\n  font-weight: 600;\n  color: var(--ink);\n}\n\n/* Messages */\n.v4-msg-row {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.v4-msg-row.is-user {\n  align-items: flex-end;\n}\n\n.v4-msg-row.is-assistant,\n.v4-msg-row.is-scheduled,\n.v4-msg-row.is-email,\n.v4-msg-row.is-system {\n  align-items: flex-start;\n}\n\n.v4-msg-col {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  max-width: 100%;\n  min-width: 0;\n}\n\n.v4-msg-row.is-user .v4-msg-col {\n  max-width: 80%;\n  align-items: flex-end;\n}\n\n.v4-msg-row.is-assistant .v4-msg-col {\n  width: 100%;\n}\n\n.v4-topic-tag {\n  border: 1px solid var(--line);\n  background: var(--soft);\n  color: var(--muted);\n  font: inherit;\n  font-size: 11px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  cursor: pointer;\n  align-self: flex-start;\n}\n\n.v4-msg-row.is-user .v4-topic-tag {\n  align-self: flex-end;\n}\n\n.v4-msg {\n  line-height: 1.65;\n  overflow-wrap: anywhere;\n  max-width: 100%;\n  box-sizing: border-box;\n}\n\n.v4-msg.is-user {\n  padding: 10px 14px;\n  border-radius: 14px 14px 4px 14px;\n  background: var(--user-bg);\n  color: var(--user-ink);\n  border: 1px solid var(--accent-line);\n  white-space: pre-wrap;\n}\n\n.v4-msg.is-assistant {\n  padding: 2px 0;\n  background: transparent;\n  border: 0;\n  color: var(--ink);\n  width: 100%;\n}\n\n.v4-msg.is-scheduled,\n.v4-msg.is-email,\n.v4-msg.is-system {\n  padding: 10px 14px;\n  border-radius: 10px;\n  background: var(--soft);\n  border: 1px solid var(--line);\n  border-left: 3px solid #eab308;\n  white-space: pre-wrap;\n}\n\n.v4-msg.is-email {\n  border-left-color: var(--accent);\n}\n\n.v4-role-badge {\n  display: inline-block;\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--muted);\n  margin-bottom: 4px;\n}\n\n.v4-msg pre {\n  max-width: 100%;\n  overflow-x: auto;\n}\n\n.v4-images {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n  margin-bottom: 6px;\n}\n\n.v4-images img {\n  max-width: 240px;\n  max-height: 200px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  object-fit: cover;\n}\n\n.v4-plain,\n.v4-md-fallback {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.v4-quote {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  border: 0;\n  border-left: 2.5px solid var(--accent);\n  background: var(--soft);\n  color: var(--muted);\n  text-align: left;\n  padding: 4px 10px;\n  border-radius: 0 8px 8px 0;\n  margin-bottom: 8px;\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n  max-width: 100%;\n}\n\n.v4-quote:hover {\n  color: var(--ink);\n}\n\n/* Inline Run Activity Row (DSH session style) */\n.v4-activity {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin-bottom: 4px;\n}\n\n.v4-activity-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 12.5px;\n  padding: 2px 0;\n  cursor: pointer;\n  align-self: flex-start;\n}\n\n.v4-activity-toggle:hover {\n  color: var(--ink);\n}\n\n.v4-activity-list {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 10px;\n  border-left: 2px solid var(--line);\n  margin-left: 5px;\n  font-size: 12px;\n  color: var(--muted);\n}\n\n.v4-activity-item {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n/* Message Footer Actions */\n.v4-msg-meta {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 11.5px;\n  color: var(--muted-2);\n  opacity: 0;\n  transition: opacity 0.15s ease;\n  padding: 0 2px;\n}\n\n.v4-msg-row:hover .v4-msg-meta,\n.v4-msg-row:focus-within .v4-msg-meta {\n  opacity: 1;\n}\n\n.v4-meta-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 11.5px;\n  padding: 2px 5px;\n  border-radius: 5px;\n  cursor: pointer;\n}\n\n.v4-meta-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-expand-btn {\n  margin-top: 8px;\n  border: 1px solid var(--line);\n  background: var(--soft);\n  color: var(--ink);\n  font: inherit;\n  font-size: 12px;\n  padding: 4px 12px;\n  border-radius: 9999px;\n  cursor: pointer;\n}\n\n.v4-expand-btn:hover {\n  background: var(--soft-hover);\n}\n\n/* Streaming indicator (DSH session style) */\n.v4-stream-wrap {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.v4-thinking-line {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  font-size: 12.5px;\n  color: var(--accent);\n  font-weight: 500;\n}\n\n.v4-pulse {\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  background: var(--accent);\n  animation: v4-pulse 1.4s ease-in-out infinite;\n}\n\n@keyframes v4-pulse {\n  0%, 100% { opacity: 1; transform: scale(1); }\n  50% { opacity: 0.4; transform: scale(0.8); }\n}\n\n/* Floating Composer (DSH session style) */\n.v4-composer-wrap {\n  width: min(calc(100% - 32px), 780px);\n  margin: 4px auto 12px;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.v4-composer {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 10px 12px 8px;\n  border: 1px solid var(--line);\n  border-radius: 16px;\n  background: var(--surface);\n  box-shadow: var(--shadow-card);\n  box-sizing: border-box;\n  transition: border-color 0.15s ease;\n}\n\n.v4-composer:focus-within {\n  border-color: var(--accent);\n}\n\n.v4-reply-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 8px;\n  padding: 6px 10px;\n  border-radius: 10px;\n  background: var(--soft);\n  font-size: 12px;\n  min-width: 0;\n}\n\n.v4-reply-text {\n  display: flex;\n  gap: 6px;\n  flex: 1 1 160px;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n}\n\n.v4-reply-text span {\n  display: block;\n  flex: 1;\n  min-width: 0;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: var(--muted);\n}\n\n.v4-attach-strip {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.v4-attach-thumb {\n  position: relative;\n  width: 56px;\n  height: 56px;\n  border-radius: 10px;\n  overflow: hidden;\n  border: 1px solid var(--line);\n}\n\n.v4-attach-thumb img {\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n\n.v4-attach-rm {\n  position: absolute;\n  top: 2px;\n  right: 2px;\n  width: 18px;\n  height: 18px;\n  border: 0;\n  border-radius: 50%;\n  background: rgba(0, 0, 0, 0.65);\n  color: #fff;\n  font-size: 12px;\n  line-height: 1;\n  cursor: pointer;\n  display: grid;\n  place-items: center;\n}\n\n.v4-input {\n  width: 100%;\n  min-width: 0;\n  border: 0;\n  outline: none;\n  resize: none;\n  background: transparent;\n  color: var(--ink);\n  font: inherit;\n  font-size: 14px;\n  line-height: 1.55;\n  min-height: 24px;\n  max-height: 180px;\n  padding: 2px 4px;\n  box-sizing: border-box;\n}\n\n.v4-input::placeholder {\n  color: var(--muted-2);\n}\n\n.v4-composer-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.v4-toolbar-left,\n.v4-toolbar-right {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.v4-tool-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: 1px solid var(--line);\n  border-radius: 50%;\n  background: transparent;\n  color: var(--muted);\n  cursor: pointer;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-tool-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-reply-topic {\n  font: inherit;\n  font-size: 12px;\n  border: 1px solid var(--line);\n  border-radius: 9999px;\n  padding: 3px 10px;\n  background: var(--soft);\n  color: var(--muted);\n  cursor: pointer;\n  outline: none;\n}\n\n.v4-reply-topic:hover {\n  color: var(--ink);\n}\n\n.v4-circle-send {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 32px;\n  height: 32px;\n  border: 0;\n  border-radius: 50%;\n  background: var(--accent);\n  color: var(--accent-ink);\n  cursor: pointer;\n  transition: opacity 0.15s ease, transform 0.1s ease;\n}\n\n.v4-circle-send:disabled {\n  opacity: 0.35;\n  cursor: default;\n}\n\n.v4-circle-send:not(:disabled):active {\n  transform: scale(0.95);\n}\n\n.v4-circle-stop {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 32px;\n  height: 32px;\n  border: 0;\n  border-radius: 50%;\n  background: var(--accent);\n  color: var(--accent-ink);\n  cursor: pointer;\n}\n\n.v4-telemetry {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  flex-wrap: wrap;\n  gap: 12px;\n  font-size: 11.5px;\n  color: var(--muted-2);\n  padding: 0 4px;\n}\n\n/* Shared Buttons */\n.v4-primary-btn {\n  border: 0;\n  border-radius: 9999px;\n  padding: 6px 14px;\n  background: var(--accent);\n  color: var(--accent-ink);\n  font: inherit;\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.v4-primary-btn:disabled {\n  opacity: 0.35;\n  cursor: default;\n}\n\n.v4-ghost-btn {\n  border: 1px solid var(--line);\n  border-radius: 9999px;\n  padding: 4px 11px;\n  background: transparent;\n  color: var(--ink);\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.v4-ghost-btn:hover {\n  background: var(--soft);\n}\n\n.v4-icon-btn {\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font-size: 18px;\n  line-height: 1;\n  cursor: pointer;\n  padding: 4px 6px;\n  border-radius: 6px;\n}\n\n.v4-icon-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n/* Right Sidebar / Drawer (DSH session panel style) */\n.v4-drawer {\n  width: clamp(300px, 30vw, 380px);\n  border-left: 1px solid var(--line);\n  background: var(--bg);\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n}\n\n.v4-drawer-head,\n.v4-modal-head {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 12px 16px;\n  border-bottom: 1px solid var(--line);\n  background: var(--surface);\n}\n\n.v4-drawer-head strong,\n.v4-modal-head strong {\n  margin-right: auto;\n  font-size: 13.5px;\n  font-weight: 600;\n}\n\n.v4-drawer-icon-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: 0;\n  border-radius: 8px;\n  background: transparent;\n  color: var(--muted);\n  cursor: pointer;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-drawer-icon-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-drawer-back {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  border: 1px solid var(--line);\n  border-radius: 8px;\n  padding: 4px 10px;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.v4-drawer-back:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-run-list,\n.v4-run-detail {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  padding: 14px;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.v4-drawer-card {\n  border: 1px solid var(--line);\n  border-radius: 12px;\n  background: var(--surface);\n  padding: 12px 14px;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.v4-drawer-card-label {\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--muted);\n}\n\n.v4-drawer-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 40px 20px;\n  gap: 6px;\n  border: 1px dashed var(--line);\n  border-radius: 12px;\n  background: var(--surface);\n  color: var(--muted);\n}\n\n.v4-drawer-empty-icon {\n  width: 34px;\n  height: 34px;\n  border-radius: 10px;\n  background: var(--soft);\n  color: var(--muted);\n  display: grid;\n  place-items: center;\n  margin-bottom: 4px;\n}\n\n.v4-drawer-empty-title {\n  font-size: 13.5px;\n  font-weight: 600;\n  color: var(--ink);\n}\n\n.v4-run-card {\n  text-align: left;\n  border: 1px solid var(--line);\n  border-radius: 12px;\n  background: var(--surface);\n  color: inherit;\n  padding: 11px 13px;\n  cursor: pointer;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  font: inherit;\n  transition: border-color 0.15s ease, background 0.15s ease;\n}\n\n.v4-run-card:hover {\n  border-color: var(--line-strong);\n  background: var(--soft);\n}\n\n.v4-run-card-top,\n.v4-run-meta {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12px;\n  color: var(--muted);\n}\n\n.v4-run-card-top time,\n.v4-run-meta time {\n  margin-left: auto;\n  font-size: 11.5px;\n  color: var(--muted-2);\n}\n\n.v4-run-card-title {\n  font-weight: 600;\n  font-size: 13px;\n  line-height: 1.4;\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n\n.v4-run-card-sub {\n  font-size: 12px;\n  color: var(--muted);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.v4-run-card-foot {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  font-size: 11.5px;\n  color: var(--muted-2);\n}\n\n.v4-run-sec h4 {\n  margin: 0 0 6px;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--muted);\n}\n\n.v4-run-reply {\n  padding: 10px 12px;\n  border-radius: 10px;\n  background: var(--bg);\n  border: 1px solid var(--line);\n  max-height: 55vh;\n  overflow: auto;\n}\n\n.v4-step-list {\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.v4-step-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12.5px;\n  padding: 6px 8px;\n  border-radius: 8px;\n  background: var(--bg);\n  border: 1px solid var(--line);\n}\n\n.v4-badge {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  font-size: 11px;\n  font-weight: 600;\n  background: var(--soft);\n  color: var(--muted);\n}\n\n.v4-badge-dot {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n\n.v4-badge.is-completed {\n  color: #16a34a;\n  background: color-mix(in oklab, #16a34a 12%, transparent);\n}\n\n.v4-badge.is-error,\n.v4-badge.is-interrupted {\n  color: #ef4444;\n  background: color-mix(in oklab, #ef4444 12%, transparent);\n}\n\n.v4-badge.is-running {\n  color: var(--accent);\n  background: var(--accent-soft);\n}\n\n/* Modal */\n.v4-scrim {\n  position: fixed;\n  inset: 0;\n  background: rgba(0, 0, 0, 0.38);\n  display: grid;\n  place-items: center;\n  z-index: 50;\n}\n\n.v4-modal {\n  width: min(480px, calc(100% - 24px));\n  max-height: 85vh;\n  background: var(--surface);\n  border: 1px solid var(--line);\n  border-radius: 16px;\n  box-shadow: var(--shadow-card);\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n}\n\n.v4-tabs {\n  display: flex;\n  gap: 6px;\n  padding: 10px 16px;\n  border-bottom: 1px solid var(--line);\n}\n\n.v4-tab {\n  border: 0;\n  border-radius: 9999px;\n  padding: 5px 12px;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 12.5px;\n  cursor: pointer;\n}\n\n.v4-tab.is-on {\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-weight: 600;\n}\n\n.v4-modal-body {\n  padding: 16px;\n  overflow-y: auto;\n}\n\n.v4-form-stack {\n  display: grid;\n  gap: 10px;\n}\n\n.v4-form-stack input,\n.v4-form-stack textarea {\n  width: 100%;\n  box-sizing: border-box;\n  font: inherit;\n  padding: 8px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--bg);\n  color: inherit;\n  outline: none;\n}\n\n.v4-form-stack input:focus,\n.v4-form-stack textarea:focus {\n  border-color: var(--accent);\n}\n\n.v4-inline-row {\n  display: flex;\n  gap: 8px;\n}\n\n.v4-list-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 10px;\n  border: 1px solid var(--line);\n  border-radius: 10px;\n  font-size: 13px;\n}\n\n.v4-muted {\n  color: var(--muted);\n  font-size: 12.5px;\n}\n\n.v4-error {\n  color: #ef4444;\n  font-size: 13px;\n}\n\n/* Error Banner */\n.v4-err-wrap {\n  padding: 8px 20px 0;\n}\n\n.v4-err-card {\n  display: grid;\n  gap: 6px;\n  padding: 10px 12px;\n  border-radius: 12px;\n  border: 1px solid color-mix(in oklab, #ef4444 38%, transparent);\n  background: color-mix(in oklab, #ef4444 8%, var(--surface));\n  font-size: 13px;\n}\n\n.v4-err-card.is-compact {\n  padding: 8px 10px;\n  font-size: 12px;\n}\n\n.v4-err-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.v4-err-layer {\n  font-size: 11px;\n  font-weight: 700;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  background: #ef4444;\n  color: #fff;\n}\n\n.v4-err-layer.is-bridge { background: #d97706; }\n.v4-err-layer.is-llm { background: #7c3aed; }\n.v4-err-layer.is-db { background: #dc2626; }\n.v4-err-layer.is-client { background: #475569; }\n.v4-err-layer.is-mailbox,\n.v4-err-layer.is-browser { background: #0284c7; }\n\n.v4-err-code,\n.v4-err-reqid {\n  font-size: 11px;\n  color: var(--muted);\n  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;\n}\n\n.v4-err-spacer {\n  flex: 1;\n}\n\n.v4-err-action {\n  border: 1px solid var(--line);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 11px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  cursor: pointer;\n}\n\n.v4-err-action:hover {\n  background: var(--soft);\n}\n\n.v4-err-close {\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font-size: 16px;\n  line-height: 1;\n  padding: 0 4px;\n  cursor: pointer;\n  opacity: 0.7;\n}\n\n.v4-err-msg {\n  font-weight: 500;\n  overflow-wrap: anywhere;\n}\n\n.v4-err-hint {\n  font-size: 12px;\n  color: var(--muted);\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.v4-err-details {\n  margin: 2px 0 0;\n  padding: 8px 10px;\n  border-radius: 8px;\n  background: var(--bg);\n  border: 1px solid var(--line);\n  font-size: 11px;\n  line-height: 1.45;\n  max-height: 180px;\n  overflow: auto;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n";
 
-// packages/plugin/client/entry.js
+// packages/plugin/client/entry.ts
 var h10 = import_react10.default.createElement;
 var PANEL_ID = "dshbot";
 var MARKDOWN_LABELS = {

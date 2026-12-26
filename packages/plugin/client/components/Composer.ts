@@ -1,27 +1,28 @@
-import React from 'react'
+import React, { type ChangeEvent, type ClipboardEvent, type KeyboardEvent } from 'react'
+import type { Attachment, Topic } from '@dshbot/protocol'
 
 const h = React.createElement
 
-function PlusIcon() {
+function PlusIcon(): unknown {
   return h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('line', { x1: 12, y1: 5, x2: 12, y2: 19 }),
     h('line', { x1: 5, y1: 12, x2: 19, y2: 12 }))
 }
 
-function SendIcon() {
+function SendIcon(): unknown {
   return h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2.3, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('line', { x1: 12, y1: 19, x2: 12, y2: 5 }),
     h('polyline', { points: '5 12 12 5 19 12' }))
 }
 
-function StopIcon() {
+function StopIcon(): unknown {
   return h('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' },
     h('rect', { x: 4, y: 4, width: 16, height: 16, rx: 3 }))
 }
 
-function readFilesAsAttachments(files) {
+function readFilesAsAttachments(files: FileList | File[] | null | undefined): Promise<Attachment[]> {
   const imageFiles = Array.from(files || []).filter((f) => f.type?.startsWith('image/')).slice(0, 4)
-  return Promise.all(imageFiles.map((file) => new Promise((resolve) => {
+  return Promise.all(imageFiles.map((file) => new Promise<Attachment | null>((resolve) => {
     const reader = new FileReader()
     reader.onload = () => {
       const result = String(reader.result || '')
@@ -33,7 +34,31 @@ function readFilesAsAttachments(files) {
     }
     reader.onerror = () => resolve(null)
     reader.readAsDataURL(file)
-  }))).then((list) => list.filter(Boolean))
+  }))).then((list) => list.filter((item): item is Attachment => item !== null))
+}
+
+export interface ReplyTarget {
+  id: string
+  excerpt: string
+}
+
+export interface ComposerProps {
+  draft: string
+  onDraft: (next: string) => void
+  attachments?: Attachment[]
+  onAttachments?: (updater: Attachment[] | ((prev: Attachment[]) => Attachment[])) => void
+  replyTo: ReplyTarget | null
+  onClearReply: () => void
+  topics: Topic[]
+  targetTopicId: string | null
+  onTargetTopic: (topicId: string | null) => void
+  running: boolean
+  sending: boolean
+  connected: boolean
+  dotName: string
+  messageCount: number
+  onSend: () => void
+  onStop: () => void
 }
 
 export function Composer({
@@ -53,9 +78,9 @@ export function Composer({
   messageCount,
   onSend,
   onStop,
-}) {
-  const fileRef = React.useRef(null)
-  const textareaRef = React.useRef(null)
+}: ComposerProps): unknown {
+  const fileRef = React.useRef<HTMLInputElement>(null)
+  const textareaRef = React.useRef<HTMLTextAreaElement>(null)
 
   React.useEffect(() => {
     const el = textareaRef.current
@@ -66,13 +91,13 @@ export function Composer({
 
   const canSend = (draft.trim().length > 0 || attachments.length > 0) && !sending && !running
 
-  const submit = (e) => {
+  const submit = (e: { preventDefault(): void }): void => {
     e.preventDefault()
     if (!canSend) return
     onSend()
   }
 
-  const handleFiles = async (files) => {
+  const handleFiles = async (files: FileList | File[] | null | undefined): Promise<void> => {
     if (!onAttachments) return
     const next = await readFilesAsAttachments(files)
     if (next.length > 0) {
@@ -110,18 +135,18 @@ export function Composer({
         rows: 1,
         value: draft,
         placeholder: running ? `${dotName || 'Dot'} 正在回复…` : `发消息给 ${dotName || 'Dot'}，Enter 发送，Shift+Enter 换行`,
-        onChange: (e) => onDraft(e.target.value),
-        onPaste: (e) => {
+        onChange: (e: ChangeEvent<HTMLTextAreaElement>) => onDraft(e.target.value),
+        onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => {
           const files = e.clipboardData?.files
           if (files && files.length > 0) {
-            const hasImage = Array.from(files).some((f) => f.type?.startsWith('image/'))
+            const hasImage = Array.from(files).some((f: File) => f.type?.startsWith('image/'))
             if (hasImage) {
               e.preventDefault()
               void handleFiles(files)
             }
           }
         },
-        onKeyDown: (e) => {
+        onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
             e.preventDefault()
             submit(e)
@@ -136,7 +161,7 @@ export function Composer({
             accept: 'image/*',
             multiple: true,
             hidden: true,
-            onChange: (e) => {
+            onChange: (e: ChangeEvent<HTMLInputElement>) => {
               void handleFiles(e.target.files)
               e.target.value = ''
             },
@@ -152,7 +177,7 @@ export function Composer({
             className: 'v4-reply-topic',
             'aria-label': '归入话题',
             value: targetTopicId || '',
-            onChange: (e) => onTargetTopic(e.target.value || null),
+            onChange: (e: ChangeEvent<HTMLSelectElement>) => onTargetTopic(e.target.value || null),
           },
             h('option', { value: '' }, '# 未分类'),
             topics.map((t) => h('option', { key: t.id, value: t.id }, `# ${t.title}`)))),

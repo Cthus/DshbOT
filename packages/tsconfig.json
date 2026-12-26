@@ -18,6 +18,8 @@
     "protocol/src/**/*.ts",
     "agent/src/**/*.ts",
     "server/src/**/*.ts",
-    "plugin/host/**/*.ts"
+    "plugin/host/**/*.ts",
+    "plugin/client/**/*.ts",
+    "plugin/client/**/*.d.ts"
   ]
 }

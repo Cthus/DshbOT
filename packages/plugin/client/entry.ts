@@ -1,11 +1,11 @@
 import React from 'react'
-import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
-import { App } from './App.js'
+import { MarkdownText, type MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives'
+import { App } from './App.ts'
 import styles from './styles.css'
 
 const h = React.createElement
 const PANEL_ID = 'dshbot'
-const MARKDOWN_LABELS = {
+const MARKDOWN_LABELS: MarkdownLabels = {
   code: {
     copyLabel: '复制',
     copiedLabel: '已复制',
@@ -18,9 +18,22 @@ const MARKDOWN_LABELS = {
   footnotes: '脚注',
 }
 
-export function apply(ctx) {
+interface SlotProps {
+  active?: boolean
+  size?: number
+}
+
+interface ClientContext {
+  get: (name: string) => { selectPanel: (id: string | null) => void } | undefined
+  slots: {
+    inject: (slotName: string, factory: () => unknown) => void
+    register: (meta: Record<string, unknown>, render: (props: SlotProps) => unknown) => unknown
+  }
+}
+
+export function apply(ctx: ClientContext): void {
   const layoutOf = () => ctx.get('layout')
-  const toggle = (event, active) => {
+  const toggle = (event: { preventDefault(): void; stopPropagation(): void }, active?: boolean): void => {
     const layout = layoutOf()
     if (!layout) return
     event.preventDefault()
@@ -37,9 +50,9 @@ export function apply(ctx) {
     id: PANEL_ID,
     order: 20,
     label: 'DshbOT',
-  }, (props) => h('span', {
+  }, (props: SlotProps) => h('span', {
     className: 'dshbot-glyph',
-    onClick: (event) => toggle(event, props.active),
+    onClick: (event: { preventDefault(): void; stopPropagation(): void }) => toggle(event, props.active),
   }, h('svg', {
     width: props.size ?? 16,
     height: props.size ?? 16,

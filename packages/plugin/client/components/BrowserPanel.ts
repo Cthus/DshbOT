@@ -1,29 +1,36 @@
 import React from 'react'
-import { api } from '../api.js'
-import { ErrorBanner } from './ErrorBanner.js'
+import { api } from '../api.ts'
+import { ErrorBanner } from './ErrorBanner.ts'
 
 const h = React.createElement
 
-function CloseIcon() {
+interface BrowserStatus {
+  enabled: boolean
+  transport: string
+  remoteConfigured: boolean
+  remoteHealthy: boolean | null
+}
+
+function CloseIcon(): unknown {
   return h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('line', { x1: 18, y1: 6, x2: 6, y2: 18 }),
     h('line', { x1: 6, y1: 6, x2: 18, y2: 18 }))
 }
 
-function RefreshIcon() {
+function RefreshIcon(): unknown {
   return h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('polyline', { points: '23 4 23 10 17 10' }),
     h('path', { d: 'M20.49 15a9 9 0 1 1-2.12-9.36L23 10' }))
 }
 
-export function BrowserPanel({ onClose }) {
-  const [status, setStatus] = React.useState(null)
+export function BrowserPanel({ onClose }: { onClose: () => void }): unknown {
+  const [status, setStatus] = React.useState<BrowserStatus | null>(null)
   const [note, setNote] = React.useState('')
-  const [error, setError] = React.useState(null)
+  const [error, setError] = React.useState<unknown>(null)
 
   const refresh = React.useCallback(async () => {
     try {
-      const { data } = await api('/browser/status')
+      const { data } = await api<BrowserStatus>('/browser/status')
       setStatus(data)
       setError(null)
     } catch (err) {
@@ -33,7 +40,7 @@ export function BrowserPanel({ onClose }) {
 
   React.useEffect(() => { void refresh() }, [refresh])
 
-  const sleep = async () => {
+  const sleep = async (): Promise<void> => {
     try {
       await api('/browser/sleep', { method: 'POST' })
       setNote('已请求休眠远端浏览器')

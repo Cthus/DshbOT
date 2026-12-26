@@ -1,40 +1,60 @@
-import React from 'react'
-import { api } from '../api.js'
-import { ErrorBanner } from './ErrorBanner.js'
+import React, { type ChangeEvent, type FormEvent } from 'react'
+import { api } from '../api.ts'
+import { ErrorBanner } from './ErrorBanner.ts'
 
 const h = React.createElement
 
-function CloseIcon() {
+interface MailboxStatus {
+  enabled: boolean
+  mode: string
+  address?: string
+}
+
+interface MailItem {
+  id: string
+  direction: 'in' | 'out'
+  subject: string
+  from_addr: string
+  to_addr: string
+  created_at: number
+}
+
+interface MailboxResponse {
+  mailbox?: MailboxStatus
+  messages?: MailItem[]
+}
+
+function CloseIcon(): unknown {
   return h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('line', { x1: 18, y1: 6, x2: 6, y2: 18 }),
     h('line', { x1: 6, y1: 6, x2: 18, y2: 18 }))
 }
 
-function RefreshIcon() {
+function RefreshIcon(): unknown {
   return h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('polyline', { points: '23 4 23 10 17 10' }),
     h('path', { d: 'M20.49 15a9 9 0 1 1-2.12-9.36L23 10' }))
 }
 
-function MailIcon() {
+function MailIcon(): unknown {
   return h('svg', { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('rect', { x: 2, y: 4, width: 20, height: 16, rx: 2 }),
     h('polyline', { points: '22 6 12 13 2 6' }))
 }
 
-export function MailboxPanel({ onClose }) {
-  const [mailbox, setMailbox] = React.useState(null)
-  const [items, setItems] = React.useState([])
+export function MailboxPanel({ onClose }: { onClose: () => void }): unknown {
+  const [mailbox, setMailbox] = React.useState<MailboxStatus | null>(null)
+  const [items, setItems] = React.useState<MailItem[]>([])
   const [to, setTo] = React.useState('')
   const [subject, setSubject] = React.useState('')
   const [text, setText] = React.useState('')
   const [note, setNote] = React.useState('')
-  const [error, setError] = React.useState(null)
+  const [error, setError] = React.useState<unknown>(null)
   const [busy, setBusy] = React.useState(false)
 
   const refresh = React.useCallback(async () => {
     try {
-      const { data } = await api('/mailbox')
+      const { data } = await api<MailboxResponse>('/mailbox')
       setMailbox(data.mailbox || null)
       setItems(data.messages || [])
       setError(null)
@@ -45,7 +65,7 @@ export function MailboxPanel({ onClose }) {
 
   React.useEffect(() => { void refresh() }, [refresh])
 
-  const send = async (e) => {
+  const send = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
     if (!to.trim() || !text.trim() || busy) return
     setBusy(true); setError(null); setNote('')
@@ -89,9 +109,9 @@ export function MailboxPanel({ onClose }) {
       note && h('div', { className: 'v4-drawer-card v4-muted' }, note),
       h('form', { className: 'v4-drawer-card v4-form-stack', onSubmit: send },
         h('div', { className: 'v4-drawer-card-label' }, '撰写邮件'),
-        h('input', { value: to, placeholder: '收件人邮箱', onChange: (e) => setTo(e.target.value) }),
-        h('input', { value: subject, placeholder: '主题', onChange: (e) => setSubject(e.target.value) }),
-        h('textarea', { value: text, rows: 3, placeholder: '正文…', onChange: (e) => setText(e.target.value) }),
+        h('input', { value: to, placeholder: '收件人邮箱', onChange: (e: ChangeEvent<HTMLInputElement>) => setTo(e.target.value) }),
+        h('input', { value: subject, placeholder: '主题', onChange: (e: ChangeEvent<HTMLInputElement>) => setSubject(e.target.value) }),
+        h('textarea', { value: text, rows: 3, placeholder: '正文…', onChange: (e: ChangeEvent<HTMLTextAreaElement>) => setText(e.target.value) }),
         h('button', { type: 'submit', className: 'v4-primary-btn', disabled: busy || !to.trim() || !text.trim() }, busy ? '发送中…' : '发送')),
       h('div', { className: 'v4-run-sec' },
         h('h4', null, `最近记录 (${items.length})`),

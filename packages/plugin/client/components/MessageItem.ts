@@ -1,10 +1,12 @@
 import React from 'react'
-import { SafeMarkdown } from './Markdown.js'
+import type { Message, Run } from '@dshbot/protocol'
+import type { MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives'
+import { SafeMarkdown, type MarkdownRenderer } from './Markdown.ts'
 
 const h = React.createElement
 const COLLAPSE_THRESHOLD = 1800
 
-function formatTime(ts) {
+function formatTime(ts: number | undefined): string {
   if (!ts) return ''
   try {
     return new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -13,22 +15,22 @@ function formatTime(ts) {
   }
 }
 
-function CopyIcon() {
+function CopyIcon(): unknown {
   return h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('rect', { x: 9, y: 9, width: 13, height: 13, rx: 2, ry: 2 }),
     h('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }))
 }
 
-function ReplyIcon() {
+function ReplyIcon(): unknown {
   return h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
     h('polyline', { points: '9 17 4 12 9 7' }),
     h('path', { d: 'M20 18v-2a4 4 0 0 0-4-4H4' }))
 }
 
-function RunActivity({ run }) {
+function RunActivity({ run }: { run: Run }): unknown {
   const [open, setOpen] = React.useState(false)
-  const steps = run?.steps || []
-  const plan = run?.plan || []
+  const steps = run.steps || []
+  const plan = run.plan || []
   if (steps.length === 0 && plan.length === 0) return null
 
   const summary = steps.length > 0
@@ -53,7 +55,27 @@ function RunActivity({ run }) {
         h('span', null, p.content)))))
 }
 
-export function MessageItem({ message, run, topicTitle, onSelectTopic, onReply, onJumpTo, markdownRenderer, labels }) {
+export interface MessageItemProps {
+  message: Message
+  run: Run | null
+  topicTitle?: string
+  onSelectTopic?: (topicId: string | null) => void
+  onReply?: (message: Message) => void
+  onJumpTo?: (messageId: string) => void
+  markdownRenderer?: MarkdownRenderer
+  labels?: MarkdownLabels
+}
+
+export function MessageItem({
+  message,
+  run,
+  topicTitle,
+  onSelectTopic,
+  onReply,
+  onJumpTo,
+  markdownRenderer,
+  labels,
+}: MessageItemProps): unknown {
   const [expanded, setExpanded] = React.useState(false)
   const [copied, setCopied] = React.useState(false)
   const isLong = message.role === 'assistant' && message.content.length > COLLAPSE_THRESHOLD
@@ -61,7 +83,7 @@ export function MessageItem({ message, run, topicTitle, onSelectTopic, onReply, 
     ? message.content.slice(0, COLLAPSE_THRESHOLD) + '\n\n…'
     : message.content
 
-  const copyContent = () => {
+  const copyContent = (): void => {
     if (!message.content) return
     navigator.clipboard?.writeText(message.content).then(() => {
       setCopied(true)
