@@ -43,11 +43,11 @@ __export(entry_exports, {
   default: () => entry_default
 });
 module.exports = __toCommonJS(entry_exports);
-var import_react13 = __toESM(require("react"), 1);
+var import_react14 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
 
 // plugin/client/App.ts
-var import_react12 = __toESM(require("react"), 1);
+var import_react13 = __toESM(require("react"), 1);
 
 // plugin/client/api.ts
 var API_BASE = "/dshbot-api/v4";
@@ -172,7 +172,7 @@ function subscribeEvents(handlers, { onError, onOpen } = {}) {
 }
 
 // plugin/client/SessionTemplate.ts
-var import_react11 = __toESM(require("react"), 1);
+var import_react12 = __toESM(require("react"), 1);
 
 // plugin/client/components/ConversationThread.ts
 var import_react4 = __toESM(require("react"), 1);
@@ -436,6 +436,12 @@ var LIMITS = Object.freeze({
   MAX_PAGE_SIZE: 100,
   DEFAULT_MAX_STEPS: 12,
   MAX_DOT_NAME: 40,
+  MAX_BROWSER_PROFILES: 30,
+  MAX_BROWSER_PROFILE_NAME: 60,
+  MAX_BROWSER_PROFILE_DESC: 240,
+  MAX_BROWSER_JS_CHARS: 16e3,
+  MAX_SNAPSHOT_CHARS: 24e3,
+  MAX_BROWSER_ACTIONS: 40,
   DEFAULT_FONT_SIZE_MIN: 10,
   DEFAULT_FONT_SIZE_MAX: 22
 });
@@ -469,6 +475,7 @@ var SSE_EVENTS = Object.freeze({
   SCHEDULE_UPDATED: "schedule.updated",
   DOT_UPDATED: "dot.updated",
   MAIL_RECEIVED: "mail.received",
+  BROWSER_UPDATED: "browser.updated",
   HEARTBEAT: "heartbeat"
 });
 var ALLOWED_IMAGE_MIMES = Object.freeze([
@@ -913,6 +920,33 @@ function SendIcon() {
     h5("polyline", { points: "5 12 12 5 19 12" })
   );
 }
+function ShieldModeIcon() {
+  return h5(
+    "svg",
+    { width: 13, height: 13, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+    h5("path", { d: "M12 2l7 3v6c0 5-3.5 9-7 11-3.5-2-7-6-7-11V5l7-3z" }),
+    h5("line", { x1: 12, y1: 8, x2: 12, y2: 13 }),
+    h5("circle", { cx: 12, cy: 16, r: 0.7, fill: "currentColor" })
+  );
+}
+function AgentPillIcon() {
+  return h5(
+    "svg",
+    { width: 13, height: 13, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+    h5("circle", { cx: 9, cy: 8, r: 3 }),
+    h5("path", { d: "M3 19c0-3 2.7-5 6-5s6 2 6 5" }),
+    h5("circle", { cx: 17.5, cy: 9.5, r: 2 }),
+    h5("path", { d: "M16 14.5c2.2.4 4 1.9 4 4.5" })
+  );
+}
+function VolumeIcon({ muted }) {
+  return h5(
+    "svg",
+    { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+    h5("polygon", { points: "11 5 6 9 2 9 2 15 6 15 11 19 11 5" }),
+    muted ? h5("line", { x1: 22, y1: 9, x2: 16, y2: 15 }) : h5("path", { d: "M15.54 8.46a5 5 0 0 1 0 7.07" })
+  );
+}
 function StopIcon() {
   return h5(
     "svg",
@@ -954,6 +988,7 @@ function Composer({
   onTargetTopic,
   running,
   sending,
+  connected,
   dotName,
   onSend,
   onStop
@@ -963,6 +998,9 @@ function Composer({
   const menuWrapRef = import_react5.default.useRef(null);
   const [plusMenuOpen, setPlusMenuOpen] = import_react5.default.useState(false);
   const [slashOpen, setSlashOpen] = import_react5.default.useState(false);
+  const [mentionOpen, setMentionOpen] = import_react5.default.useState(false);
+  const [permMode, setPermMode] = import_react5.default.useState("full");
+  const [ttsMuted, setTtsMuted] = import_react5.default.useState(false);
   const [dragging, setDragging] = import_react5.default.useState(false);
   const canSend = !running && !sending && (Boolean(draft.trim()) || attachments.length > 0);
   import_react5.default.useEffect(() => {
@@ -972,16 +1010,17 @@ function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 336)}px`;
   }, [draft]);
   import_react5.default.useEffect(() => {
-    if (!plusMenuOpen && !slashOpen) return;
+    if (!plusMenuOpen && !slashOpen && !mentionOpen) return;
     const onDown = (e) => {
       if (menuWrapRef.current && !menuWrapRef.current.contains(e.target)) {
         setPlusMenuOpen(false);
         setSlashOpen(false);
+        setMentionOpen(false);
       }
     };
     window.addEventListener("mousedown", onDown);
     return () => window.removeEventListener("mousedown", onDown);
-  }, [plusMenuOpen, slashOpen]);
+  }, [plusMenuOpen, slashOpen, mentionOpen]);
   const handleFiles = async (files) => {
     const next = await readFilesAsAttachments(files);
     if (next.length > 0) {
@@ -1003,12 +1042,14 @@ function Composer({
   const handleDraftChange = (val) => {
     onDraft(val);
     setSlashOpen(val.startsWith("/"));
+    setMentionOpen(/(?:^|\s)@[^\s]*$/.test(val));
   };
   const submit = (e) => {
     e.preventDefault();
     if (!canSend) return;
     setPlusMenuOpen(false);
     setSlashOpen(false);
+    setMentionOpen(false);
     onSend();
   };
   const filteredCommands = draft.startsWith("/") ? SLASH_COMMANDS.filter((c) => c.cmd.startsWith(draft.trim().toLowerCase())) : SLASH_COMMANDS;
@@ -1032,10 +1073,32 @@ function Composer({
         h5("span", { className: "v4-popover-desc" }, item.desc)
       ))
     ),
-    // [DSH Session] + 号弹出菜单（添加文件或调用指令）
+    // [DSH Session] @ 引用话题/对话菜单
+    mentionOpen && h5(
+      "div",
+      { className: "v4-composer-popover", role: "menu", "aria-label": "\u5F15\u7528\u8BDD\u9898" },
+      topics.length === 0 ? h5("div", { className: "v4-popover-empty" }, "\u6682\u65E0\u53EF\u5F15\u7528\u7684\u8BDD\u9898") : topics.map((t) => h5(
+        "button",
+        {
+          key: t.id,
+          type: "button",
+          className: "v4-popover-item",
+          onClick: () => {
+            setMentionOpen(false);
+            onTargetTopic(t.id);
+            onDraft(draft.replace(/@[^\s]*$/, `#${t.title} `));
+            textareaRef.current?.focus();
+          }
+        },
+        h5("span", { className: "v4-popover-cmd" }, `#${t.title}`),
+        h5("span", { className: "v4-popover-desc" }, "\u5F52\u5165\u6B64\u8BDD\u9898")
+      ))
+    ),
+    // [DSH Session] + 号弹出菜单（1:1 照搬 DSH「添加 / 指令」分组菜单）
     plusMenuOpen && h5(
       "div",
       { className: "v4-composer-popover is-plus", role: "menu", "aria-label": "\u6DFB\u52A0\u6587\u4EF6\u6216\u8C03\u7528\u6307\u4EE4" },
+      h5("div", { className: "v4-popover-group" }, "\u6DFB\u52A0"),
       h5(
         "button",
         {
@@ -1046,8 +1109,8 @@ function Composer({
             fileRef.current?.click();
           }
         },
-        h5("span", { className: "v4-popover-label" }, "\u6DFB\u52A0\u56FE\u7247 / \u6587\u4EF6"),
-        h5("span", { className: "v4-popover-desc" }, "\u6700\u591A 4 \u5F20\u56FE\u7247")
+        h5("span", { className: "v4-popover-label" }, "\u6587\u4EF6"),
+        h5("span", { className: "v4-popover-sub" }, "file")
       ),
       h5(
         "button",
@@ -1056,13 +1119,105 @@ function Composer({
           className: "v4-popover-item",
           onClick: () => {
             setPlusMenuOpen(false);
-            onDraft("/");
-            setSlashOpen(true);
+            onDraft("/goal ");
             textareaRef.current?.focus();
           }
         },
-        h5("span", { className: "v4-popover-label" }, "\u8C03\u7528\u6307\u4EE4"),
-        h5("span", { className: "v4-popover-desc" }, "/plan \xB7 /memory \xB7 /schedule")
+        h5("span", { className: "v4-popover-label" }, "\u76EE\u6807"),
+        h5("span", { className: "v4-popover-sub" }, "goal"),
+        h5("span", { className: "v4-popover-desc" }, "\u8BBE\u7F6E\u6216\u67E5\u770B\u957F\u671F\u4EFB\u52A1\u76EE\u6807")
+      ),
+      h5(
+        "button",
+        {
+          type: "button",
+          className: "v4-popover-item",
+          onClick: () => {
+            setPlusMenuOpen(false);
+            onDraft("/feedback ");
+            textareaRef.current?.focus();
+          }
+        },
+        h5("span", { className: "v4-popover-label" }, "\u53CD\u9988"),
+        h5("span", { className: "v4-popover-sub" }, "feedback"),
+        h5("span", { className: "v4-popover-desc" }, "\u53D1\u9001\u5173\u4E8E\u5F53\u524D\u4F1A\u8BDD\u7684\u53CD\u9988")
+      ),
+      h5("div", { className: "v4-popover-sep" }),
+      h5("div", { className: "v4-popover-group" }, "\u6307\u4EE4"),
+      h5(
+        "button",
+        {
+          type: "button",
+          className: "v4-popover-item",
+          onClick: () => {
+            setPlusMenuOpen(false);
+            onDraft("/compact ");
+            textareaRef.current?.focus();
+          }
+        },
+        h5("span", { className: "v4-popover-label" }, "\u538B\u7F29"),
+        h5("span", { className: "v4-popover-sub" }, "compact"),
+        h5("span", { className: "v4-popover-desc" }, "\u538B\u7F29\u4EE5\u4E0A\u5BF9\u8BDD\u5185\u5BB9")
+      ),
+      h5(
+        "button",
+        {
+          type: "button",
+          className: "v4-popover-item",
+          onClick: () => {
+            setPlusMenuOpen(false);
+            onDraft("/permission ");
+            textareaRef.current?.focus();
+          }
+        },
+        h5("span", { className: "v4-popover-label" }, "\u6743\u9650"),
+        h5("span", { className: "v4-popover-sub" }, "permission"),
+        h5("span", { className: "v4-popover-desc" }, "\u5207\u6362\u6743\u9650\u9884\u8BBE\uFF08\u6C99\u7BB1\u6A21\u5F0F\u4E0E\u5BA1\u6279\u7B56\u7565\uFF09")
+      ),
+      h5(
+        "button",
+        {
+          type: "button",
+          className: "v4-popover-item",
+          onClick: () => {
+            setPlusMenuOpen(false);
+            onDraft("/model ");
+            textareaRef.current?.focus();
+          }
+        },
+        h5("span", { className: "v4-popover-label" }, "\u6A21\u578B"),
+        h5("span", { className: "v4-popover-sub" }, "model"),
+        h5("span", { className: "v4-popover-desc" }, "\u9009\u62E9\u672C\u4F1A\u8BDD\u4F7F\u7528\u7684\u6A21\u578B")
+      ),
+      h5(
+        "button",
+        {
+          type: "button",
+          className: "v4-popover-item",
+          onClick: () => {
+            setPlusMenuOpen(false);
+            onDraft("/export ");
+            textareaRef.current?.focus();
+          }
+        },
+        h5("span", { className: "v4-popover-label" }, "\u4E0B\u8F7D\u65E5\u5FD7"),
+        h5("span", { className: "v4-popover-sub" }, "export"),
+        h5("span", { className: "v4-popover-desc" }, "\u5C06\u5F53\u524D\u4F1A\u8BDD\u5185\u5BB9\u5BFC\u51FA\u4E3A ZIP")
+      ),
+      h5(
+        "button",
+        {
+          type: "button",
+          className: "v4-popover-item",
+          onClick: () => {
+            setPlusMenuOpen(false);
+            onDraft("/feedback ");
+            textareaRef.current?.focus();
+          }
+        },
+        h5("span", { className: "v4-popover-label" }, "\u53CD\u9988"),
+        h5("span", { className: "v4-popover-sub" }, "feedback"),
+        h5("span", { className: "v4-popover-desc" }, "\u91CD\u542F DSH")
       )
     ),
     h5(
@@ -1136,6 +1291,7 @@ function Composer({
           if (e.key === "Escape") {
             setPlusMenuOpen(false);
             setSlashOpen(false);
+            setMentionOpen(false);
             return;
           }
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent?.isComposing) {
@@ -1169,24 +1325,62 @@ function Composer({
             "aria-expanded": plusMenuOpen,
             onClick: () => {
               setSlashOpen(false);
+              setMentionOpen(false);
               setPlusMenuOpen((v) => !v);
             }
           }, h5(PlusIcon)),
+          // [DSH Session] 左侧权限模式胶囊（对应 DSH「完全权限 ⌄」）
+          h5(
+            "div",
+            { className: "v4-composer-pill-wrap" },
+            h5(ShieldModeIcon),
+            h5(
+              "select",
+              {
+                className: "v4-composer-select",
+                "aria-label": "\u6743\u9650\u6A21\u5F0F",
+                value: permMode,
+                onChange: (e) => setPermMode(e.target.value)
+              },
+              h5("option", { value: "full" }, "\u5B8C\u5168\u6743\u9650 \u2304"),
+              h5("option", { value: "ask" }, "\u8BE2\u95EE\u786E\u8BA4 \u2304"),
+              h5("option", { value: "chat" }, "\u4EC5\u5BF9\u8BDD \u2304")
+            )
+          ),
           topics.length > 0 && h5(
-            "select",
-            {
-              className: "v4-reply-topic",
-              "aria-label": "\u5F52\u5165\u8BDD\u9898",
-              value: targetTopicId || "",
-              onChange: (e) => onTargetTopic(e.target.value || null)
-            },
-            h5("option", { value: "" }, "# \u672A\u5206\u7C7B"),
-            topics.map((t) => h5("option", { key: t.id, value: t.id }, `# ${t.title}`))
+            "div",
+            { className: "v4-composer-pill-wrap" },
+            h5(
+              "select",
+              {
+                className: "v4-composer-select",
+                "aria-label": "\u5F52\u5165\u8BDD\u9898",
+                value: targetTopicId || "",
+                onChange: (e) => onTargetTopic(e.target.value || null)
+              },
+              h5("option", { value: "" }, "# \u672A\u5206\u7C7B \u2304"),
+              topics.map((t) => h5("option", { key: t.id, value: t.id }, `# ${t.title} \u2304`))
+            )
           )
         ),
         h5(
           "div",
           { className: "v4-toolbar-right" },
+          // [DSH Session] 语音/播报开关图标
+          h5("button", {
+            type: "button",
+            className: "v4-composer-icon-btn",
+            title: ttsMuted ? "\u5F00\u542F\u8BED\u97F3\u63D0\u793A" : "\u9759\u97F3\u8BED\u97F3\u63D0\u793A",
+            "aria-label": "\u8BED\u97F3\u63D0\u793A\u5F00\u5173",
+            onClick: () => setTtsMuted((v) => !v)
+          }, h5(VolumeIcon, { muted: ttsMuted })),
+          // [DSH Session] 右侧助手/模型胶囊（对应 DSH「Flint 1.1 Default ⌄」）
+          h5(
+            "span",
+            { className: "v4-composer-agent-pill", title: connected ? "\u4E91\u7AEF\u670D\u52A1\u5728\u7EBF" : "\u91CD\u8FDE\u4E2D" },
+            h5(AgentPillIcon),
+            h5("span", null, `${dotName || "Dot"} \xB7 Default`)
+          ),
           running ? h5("button", {
             type: "button",
             className: "v4-circle-stop",
@@ -1308,8 +1502,18 @@ function formatDuration(start, end) {
   const sec = (end - start) / 1e3;
   return sec < 60 ? `${sec.toFixed(1)}s` : `${Math.floor(sec / 60)}m${Math.round(sec % 60)}s`;
 }
+function formatRelativeTime(ts) {
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1e3));
+  if (diffSec < 60) return "\u521A\u521A";
+  const min = Math.floor(diffSec / 60);
+  if (min < 60) return `${min}\u5206\u949F\u524D`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}\u5C0F\u65F6\u524D`;
+  return `${Math.floor(hr / 24)}\u5929\u524D`;
+}
 function RunDrawer({ runs, topics, markdownRenderer, labels }) {
   const [selectedId, setSelectedId] = import_react7.default.useState(null);
+  const [listOpen, setListOpen] = import_react7.default.useState(true);
   const selected = runs.find((r) => r.id === selectedId) || null;
   const topicName = (id) => id ? topics.find((t) => t.id === id)?.title || "" : "";
   return h7(
@@ -1330,7 +1534,7 @@ function RunDrawer({ runs, topics, markdownRenderer, labels }) {
       { className: "v4-run-detail" },
       h7(
         "div",
-        { className: "v4-drawer-card" },
+        { className: "v4-sp-section" },
         h7(
           "div",
           { className: "v4-run-meta" },
@@ -1347,14 +1551,19 @@ function RunDrawer({ runs, topics, markdownRenderer, labels }) {
       ),
       selected.triggerContent && h7(
         "section",
-        { className: "v4-drawer-card v4-run-sec" },
-        h7("h4", null, "\u8F93\u5165"),
+        { className: "v4-sp-section" },
+        h7("div", { className: "v4-sp-head" }, h7("span", { className: "v4-sp-title" }, "\u8F93\u5165")),
         h7("div", { className: "v4-plain" }, selected.triggerContent)
       ),
       selected.plan?.length > 0 && h7(
         "section",
-        { className: "v4-drawer-card v4-run-sec" },
-        h7("h4", null, `\u6B65\u9AA4\u8BA1\u5212 (${selected.plan.length})`),
+        { className: "v4-sp-section" },
+        h7(
+          "div",
+          { className: "v4-sp-head" },
+          h7("span", { className: "v4-sp-title" }, "\u6B65\u9AA4\u8BA1\u5212"),
+          h7("span", { className: "v4-sp-badge" }, selected.plan.length)
+        ),
         h7("ol", { className: "v4-step-list" }, selected.plan.map((p, i) => h7(
           "li",
           { key: i, className: "v4-step-row" },
@@ -1364,8 +1573,13 @@ function RunDrawer({ runs, topics, markdownRenderer, labels }) {
       ),
       selected.steps?.length > 0 && h7(
         "section",
-        { className: "v4-drawer-card v4-run-sec" },
-        h7("h4", null, `\u5DE5\u5177\u8C03\u7528 (${selected.steps.length})`),
+        { className: "v4-sp-section" },
+        h7(
+          "div",
+          { className: "v4-sp-head" },
+          h7("span", { className: "v4-sp-title" }, "\u5DE5\u5177\u8C03\u7528"),
+          h7("span", { className: "v4-sp-badge" }, selected.steps.length)
+        ),
         h7("ol", { className: "v4-step-list" }, selected.steps.map((s, i) => h7(
           "li",
           { key: i, className: "v4-step-row" },
@@ -1375,89 +1589,227 @@ function RunDrawer({ runs, topics, markdownRenderer, labels }) {
       ),
       selected.replyContent && h7(
         "section",
-        { className: "v4-drawer-card v4-run-sec" },
-        h7("h4", null, "\u5B8C\u6574\u56DE\u590D"),
+        { className: "v4-sp-section" },
+        h7("div", { className: "v4-sp-head" }, h7("span", { className: "v4-sp-title" }, "\u5B8C\u6574\u56DE\u590D")),
         h7(
           "div",
           { className: "v4-run-reply" },
           h7(SafeMarkdown, { text: selected.replyContent, renderer: markdownRenderer, labels })
         )
       ),
-      selected.error && h7("div", { className: "v4-drawer-card v4-error" }, selected.error)
+      selected.error && h7("div", { className: "v4-sp-section v4-error" }, selected.error)
     ) : h7(
       "div",
       { className: "v4-run-list" },
-      runs.length === 0 && h7(
+      runs.length === 0 ? h7(
         "div",
         { className: "v4-drawer-empty" },
         h7("div", { className: "v4-drawer-empty-icon" }, h7(ActivityIcon)),
         h7("div", { className: "v4-drawer-empty-title" }, "\u6682\u65E0\u8FD0\u884C\u8BB0\u5F55"),
         h7("div", { className: "v4-muted" }, "\u53D1\u9001\u6D88\u606F\u540E\uFF0C\u6BCF\u6B21\u5BF9\u8BDD\u7684\u6267\u884C\u8F68\u8FF9\u4E0E\u5DE5\u5177\u8C03\u7528\u4F1A\u663E\u793A\u5728\u8FD9\u91CC")
-      ),
-      runs.map((r) => {
-        const dur = formatDuration(r.startedAt, r.endedAt);
-        return h7(
-          "button",
-          {
-            key: r.id,
-            type: "button",
-            className: "v4-run-card",
-            onClick: () => setSelectedId(r.id)
-          },
+      ) : h7(
+        "section",
+        { className: "v4-sp-section" },
+        h7(
+          "div",
+          { className: "v4-sp-head" },
           h7(
-            "div",
-            { className: "v4-run-card-top" },
-            h7(
-              "span",
-              { className: `v4-badge is-${r.status}` },
-              h7("span", { className: "v4-badge-dot" }),
-              STATUS_LABEL[r.status] || r.status
-            ),
-            h7("time", null, new Date(r.startedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false }))
-          ),
-          h7("div", { className: "v4-run-card-title" }, (r.triggerContent || "\u4EFB\u52A1").slice(0, 80)),
-          r.replyContent && h7("div", { className: "v4-run-card-sub" }, r.replyContent.slice(0, 90)),
-          (r.steps?.length > 0 || dur) && h7(
-            "div",
-            { className: "v4-run-card-foot" },
-            r.steps?.length > 0 && h7("span", null, `${r.steps.length} \u4E2A\u5DE5\u5177\u6B65\u9AA4`),
-            dur && h7("span", null, dur)
+            "button",
+            {
+              type: "button",
+              className: "v4-sp-head-toggle",
+              onClick: () => setListOpen((v) => !v)
+            },
+            h7("span", { className: "v4-sp-fold" }, listOpen ? "\u25BE" : "\u25B8"),
+            h7("span", { className: "v4-sp-title" }, "\u4F1A\u8BDD\u4EFB\u52A1"),
+            h7("span", { className: "v4-sp-badge" }, runs.length)
           )
-        );
-      })
+        ),
+        listOpen && runs.map((r) => {
+          const dur = formatDuration(r.startedAt, r.endedAt);
+          return h7(
+            "button",
+            {
+              key: r.id,
+              type: "button",
+              className: "v4-sp-row",
+              onClick: () => setSelectedId(r.id)
+            },
+            h7(
+              "div",
+              { className: "v4-sp-row-top" },
+              h7("span", { className: "v4-sp-row-title" }, (r.triggerContent || "\u4EFB\u52A1").slice(0, 80)),
+              h7(
+                "span",
+                { className: `v4-badge is-${r.status}` },
+                h7("span", { className: "v4-badge-dot" }),
+                STATUS_LABEL[r.status] || r.status
+              )
+            ),
+            r.replyContent && h7("div", { className: "v4-sp-row-sub" }, r.replyContent.slice(0, 90)),
+            h7(
+              "div",
+              { className: "v4-sp-row-facts" },
+              h7("time", null, formatRelativeTime(r.startedAt)),
+              r.steps?.length > 0 && h7("span", null, `${r.steps.length} \u4E2A\u5DE5\u5177\u6B65\u9AA4`),
+              dur && h7("span", null, dur)
+            )
+          );
+        })
+      )
+    )
+  );
+}
+
+// plugin/client/components/SessionPanel.ts
+var import_react8 = __toESM(require("react"), 1);
+var h8 = import_react8.default.createElement;
+function CompassHeroIcon() {
+  return h8(
+    "svg",
+    { width: 40, height: 40, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+    h8("circle", { cx: 12, cy: 12, r: 9.5 }),
+    h8("polygon", { points: "15.8 8.2 13.7 13.7 8.2 15.8 10.3 10.3 15.8 8.2", fill: "currentColor", opacity: 0.28 })
+  );
+}
+function FolderIcon() {
+  return h8(
+    "svg",
+    { width: 20, height: 20, viewBox: "0 0 24 24", fill: "#eab308", stroke: "#eab308", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+    h8("path", { d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" })
+  );
+}
+function TerminalBoxIcon() {
+  return h8(
+    "svg",
+    { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "#3b82f6", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+    h8("polyline", { points: "5 7 11 12 5 17" }),
+    h8("line", { x1: 12, y1: 17, x2: 19, y2: 17 })
+  );
+}
+function GlobeBlueIcon() {
+  return h8(
+    "svg",
+    { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "#3b82f6", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+    h8("circle", { cx: 12, cy: 12, r: 9 }),
+    h8("line", { x1: 3.6, y1: 9, x2: 20.4, y2: 9 }),
+    h8("line", { x1: 3.6, y1: 15, x2: 20.4, y2: 15 }),
+    h8("path", { d: "M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" })
+  );
+}
+function CubeIcon() {
+  return h8(
+    "svg",
+    { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+    h8("path", { d: "M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" }),
+    h8("polyline", { points: "3.27 6.96 12 12.01 20.73 6.96" }),
+    h8("line", { x1: 12, y1: 22.08, x2: 12, y2: 12 })
+  );
+}
+function GridMoreIcon() {
+  return h8(
+    "svg",
+    { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+    h8("rect", { x: 3, y: 3, width: 7, height: 7, rx: 1.5 }),
+    h8("rect", { x: 14, y: 3, width: 7, height: 7, rx: 1.5 }),
+    h8("rect", { x: 3, y: 14, width: 7, height: 7, rx: 1.5 }),
+    h8("path", { d: "M17.5 14v7M14 17.5h7" })
+  );
+}
+function SessionPanel({ onOpenTab, onOpenSettings }) {
+  return h8(
+    "div",
+    { className: "v4-rs-guide" },
+    h8("div", { className: "v4-rs-guide-hero" }, h8(CompassHeroIcon)),
+    h8(
+      "button",
+      { type: "button", className: "v4-rs-guide-entry", onClick: () => onOpenTab("mail") },
+      h8("span", { className: "v4-rs-guide-icon" }, h8(FolderIcon)),
+      h8(
+        "span",
+        { className: "v4-rs-guide-text" },
+        h8("span", { className: "v4-rs-guide-title" }, "\u5DE5\u4F5C\u533A\u6587\u4EF6"),
+        h8("span", { className: "v4-rs-guide-desc" }, "\u6D4F\u89C8\u4F1A\u8BDD\u5DE5\u4F5C\u533A\u7684\u6587\u4EF6")
+      ),
+      h8("span", { className: "v4-rs-guide-kbd" }, "Ctrl + P")
+    ),
+    h8(
+      "button",
+      { type: "button", className: "v4-rs-guide-entry", onClick: () => onOpenTab("runs") },
+      h8("span", { className: "v4-rs-guide-icon" }, h8(TerminalBoxIcon)),
+      h8(
+        "span",
+        { className: "v4-rs-guide-text" },
+        h8("span", { className: "v4-rs-guide-title" }, "\u65B0\u5EFA\u7EC8\u7AEF \u2304"),
+        h8("span", { className: "v4-rs-guide-desc" }, "\u5728\u4F1A\u8BDD\u5DE5\u4F5C\u533A\u8FD0\u884C\u547D\u4EE4")
+      ),
+      h8("span", { className: "v4-rs-guide-kbd" }, "Ctrl + `")
+    ),
+    h8(
+      "button",
+      { type: "button", className: "v4-rs-guide-entry", onClick: () => onOpenTab("browser") },
+      h8("span", { className: "v4-rs-guide-icon" }, h8(GlobeBlueIcon)),
+      h8(
+        "span",
+        { className: "v4-rs-guide-text" },
+        h8("span", { className: "v4-rs-guide-title" }, "\u6D4F\u89C8\u5668"),
+        h8("span", { className: "v4-rs-guide-desc" }, "\u6D4F\u89C8\u7F51\u9875")
+      ),
+      h8("span", { className: "v4-rs-guide-kbd" }, "Ctrl + T")
+    ),
+    h8(
+      "button",
+      { type: "button", className: "v4-rs-guide-entry", onClick: () => onOpenTab("runs") },
+      h8("span", { className: "v4-rs-guide-icon" }, h8(CubeIcon)),
+      h8(
+        "span",
+        { className: "v4-rs-guide-text" },
+        h8("span", { className: "v4-rs-guide-title" }, "\u4F1A\u8BDD\u6570\u636E\u8BCA\u65AD"),
+        h8("span", { className: "v4-rs-guide-desc" }, "\u5728\u4FA7\u8FB9\u680F\u5206\u6790\u5F53\u524D\u4F1A\u8BDD\u539F\u59CB\u65E5\u5FD7\u548C\u804A\u5929\u5206\u7EC4\u6570\u636E")
+      )
+    ),
+    h8(
+      "button",
+      { type: "button", className: "v4-rs-guide-entry", onClick: onOpenSettings },
+      h8("span", { className: "v4-rs-guide-icon" }, h8(GridMoreIcon)),
+      h8(
+        "span",
+        { className: "v4-rs-guide-text" },
+        h8("span", { className: "v4-rs-guide-title" }, "\u66F4\u591A\u5DE5\u5177")
+      )
     )
   );
 }
 
 // plugin/client/components/MailboxPanel.ts
-var import_react8 = __toESM(require("react"), 1);
-var h8 = import_react8.default.createElement;
+var import_react9 = __toESM(require("react"), 1);
+var h9 = import_react9.default.createElement;
 function RefreshIcon() {
-  return h8(
+  return h9(
     "svg",
     { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
-    h8("polyline", { points: "23 4 23 10 17 10" }),
-    h8("path", { d: "M20.49 15a9 9 0 1 1-2.12-9.36L23 10" })
+    h9("polyline", { points: "23 4 23 10 17 10" }),
+    h9("path", { d: "M20.49 15a9 9 0 1 1-2.12-9.36L23 10" })
   );
 }
 function MailIcon() {
-  return h8(
+  return h9(
     "svg",
     { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
-    h8("rect", { x: 2, y: 4, width: 20, height: 16, rx: 2 }),
-    h8("polyline", { points: "22 6 12 13 2 6" })
+    h9("rect", { x: 2, y: 4, width: 20, height: 16, rx: 2 }),
+    h9("polyline", { points: "22 6 12 13 2 6" })
   );
 }
 function MailboxPanel() {
-  const [mailbox, setMailbox] = import_react8.default.useState(null);
-  const [items, setItems] = import_react8.default.useState([]);
-  const [to, setTo] = import_react8.default.useState("");
-  const [subject, setSubject] = import_react8.default.useState("");
-  const [text, setText] = import_react8.default.useState("");
-  const [note, setNote] = import_react8.default.useState("");
-  const [error, setError] = import_react8.default.useState(null);
-  const [busy, setBusy] = import_react8.default.useState(false);
-  const refresh = import_react8.default.useCallback(async () => {
+  const [mailbox, setMailbox] = import_react9.default.useState(null);
+  const [items, setItems] = import_react9.default.useState([]);
+  const [to, setTo] = import_react9.default.useState("");
+  const [subject, setSubject] = import_react9.default.useState("");
+  const [text, setText] = import_react9.default.useState("");
+  const [note, setNote] = import_react9.default.useState("");
+  const [error, setError] = import_react9.default.useState(null);
+  const [busy, setBusy] = import_react9.default.useState(false);
+  const refresh = import_react9.default.useCallback(async () => {
     try {
       const { data } = await api("/mailbox");
       setMailbox(data.mailbox || null);
@@ -1467,7 +1819,7 @@ function MailboxPanel() {
       setError(err);
     }
   }, []);
-  import_react8.default.useEffect(() => {
+  import_react9.default.useEffect(() => {
     void refresh();
   }, [refresh]);
   const send = async (e) => {
@@ -1488,73 +1840,83 @@ function MailboxPanel() {
       setBusy(false);
     }
   };
-  return h8(
+  return h9(
     "div",
     { className: "v4-rs-pane" },
-    h8(
+    h9(
       "div",
       { className: "v4-rs-subhead" },
-      h8("span", { className: "v4-rs-subtitle" }, "\u72EC\u7ACB\u90AE\u7BB1"),
-      h8("button", {
+      h9("span", { className: "v4-rs-subtitle" }, "\u72EC\u7ACB\u90AE\u7BB1"),
+      h9("button", {
         type: "button",
         className: "v4-drawer-icon-btn",
         title: "\u5237\u65B0",
         "aria-label": "\u5237\u65B0",
         onClick: () => void refresh()
-      }, h8(RefreshIcon))
+      }, h9(RefreshIcon))
     ),
-    h8(
+    h9(
       "div",
       { className: "v4-run-detail" },
-      mailbox && h8(
-        "div",
-        { className: "v4-drawer-card" },
-        h8("div", { className: "v4-drawer-card-label" }, "\u90AE\u7BB1\u72B6\u6001"),
-        h8(
+      mailbox && h9(
+        "section",
+        { className: "v4-sp-section" },
+        h9("div", { className: "v4-sp-head" }, h9("span", { className: "v4-sp-title" }, "\u90AE\u7BB1\u72B6\u6001")),
+        h9(
           "div",
           { className: "v4-run-card-top" },
-          h8(
+          h9(
             "span",
             { className: `v4-badge${mailbox.enabled ? " is-completed" : ""}` },
-            h8("span", { className: "v4-badge-dot" }),
+            h9("span", { className: "v4-badge-dot" }),
             mailbox.enabled ? "\u5DF2\u542F\u7528" : "\u672A\u542F\u7528"
           ),
-          h8("span", { className: "v4-muted" }, mailbox.enabled ? `${mailbox.mode} \xB7 ${mailbox.address || "\u672A\u8BBE\u7F6E\u5730\u5740"}` : "\u5C1A\u672A\u914D\u7F6E\u90AE\u7BB1")
+          h9("span", { className: "v4-muted" }, mailbox.enabled ? `${mailbox.mode} \xB7 ${mailbox.address || "\u672A\u8BBE\u7F6E\u5730\u5740"}` : "\u5C1A\u672A\u914D\u7F6E\u90AE\u7BB1")
         )
       ),
-      error && h8(ErrorBanner, { error, fallbackLayer: "mailbox", compact: true, onDismiss: () => setError(null) }),
-      note && h8("div", { className: "v4-drawer-card v4-muted" }, note),
-      h8(
+      error && h9(ErrorBanner, { error, fallbackLayer: "mailbox", compact: true, onDismiss: () => setError(null) }),
+      note && h9("div", { className: "v4-sp-section v4-muted" }, note),
+      h9(
         "form",
-        { className: "v4-drawer-card v4-form-stack", onSubmit: send },
-        h8("div", { className: "v4-drawer-card-label" }, "\u64B0\u5199\u90AE\u4EF6"),
-        h8("input", { value: to, placeholder: "\u6536\u4EF6\u4EBA\u90AE\u7BB1", onChange: (e) => setTo(e.target.value) }),
-        h8("input", { value: subject, placeholder: "\u4E3B\u9898", onChange: (e) => setSubject(e.target.value) }),
-        h8("textarea", { value: text, rows: 3, placeholder: "\u6B63\u6587\u2026", onChange: (e) => setText(e.target.value) }),
-        h8("button", { type: "submit", className: "v4-primary-btn", disabled: busy || !to.trim() || !text.trim() }, busy ? "\u53D1\u9001\u4E2D\u2026" : "\u53D1\u9001")
+        { className: "v4-sp-section v4-form-stack", onSubmit: send },
+        h9("div", { className: "v4-sp-head" }, h9("span", { className: "v4-sp-title" }, "\u64B0\u5199\u90AE\u4EF6")),
+        h9("input", { value: to, placeholder: "\u6536\u4EF6\u4EBA\u90AE\u7BB1", onChange: (e) => setTo(e.target.value) }),
+        h9("input", { value: subject, placeholder: "\u4E3B\u9898", onChange: (e) => setSubject(e.target.value) }),
+        h9("textarea", { value: text, rows: 3, placeholder: "\u6B63\u6587\u2026", onChange: (e) => setText(e.target.value) }),
+        h9("button", { type: "submit", className: "v4-primary-btn", disabled: busy || !to.trim() || !text.trim() }, busy ? "\u53D1\u9001\u4E2D\u2026" : "\u53D1\u9001")
       ),
-      h8(
-        "div",
-        { className: "v4-run-sec" },
-        h8("h4", null, `\u6700\u8FD1\u8BB0\u5F55 (${items.length})`),
-        items.length === 0 && h8(
+      h9(
+        "section",
+        { className: "v4-sp-section" },
+        h9(
+          "div",
+          { className: "v4-sp-head" },
+          h9("span", { className: "v4-sp-title" }, "\u6700\u8FD1\u8BB0\u5F55"),
+          h9("span", { className: "v4-sp-badge" }, items.length)
+        ),
+        items.length === 0 && h9(
           "div",
           { className: "v4-drawer-empty" },
-          h8("div", { className: "v4-drawer-empty-icon" }, h8(MailIcon)),
-          h8("div", { className: "v4-drawer-empty-title" }, "\u6682\u65E0\u90AE\u4EF6"),
-          h8("div", { className: "v4-muted" }, "\u6536\u53D1\u8BB0\u5F55\u4F1A\u663E\u793A\u5728\u8FD9\u91CC")
+          h9("div", { className: "v4-drawer-empty-icon" }, h9(MailIcon)),
+          h9("div", { className: "v4-drawer-empty-title" }, "\u6682\u65E0\u90AE\u4EF6"),
+          h9("div", { className: "v4-muted" }, "\u6536\u53D1\u8BB0\u5F55\u4F1A\u663E\u793A\u5728\u8FD9\u91CC")
         ),
-        items.map((m) => h8(
+        items.map((m) => h9(
           "div",
-          { key: m.id, className: "v4-run-card" },
-          h8(
+          { key: m.id, className: "v4-sp-row" },
+          h9(
             "div",
-            { className: "v4-run-card-top" },
-            h8("span", { className: `v4-badge${m.direction === "in" ? " is-running" : ""}` }, m.direction === "in" ? "\u6536\u4FE1" : "\u53D1\u4FE1"),
-            h8("time", null, new Date(m.created_at).toLocaleString("zh-CN"))
+            { className: "v4-sp-row-top" },
+            h9("span", { className: "v4-sp-row-title" }, m.subject || "\uFF08\u65E0\u4E3B\u9898\uFF09"),
+            h9("span", { className: `v4-badge${m.direction === "in" ? " is-running" : ""}` }, m.direction === "in" ? "\u6536\u4FE1" : "\u53D1\u4FE1")
           ),
-          h8("div", { className: "v4-run-card-title" }, m.subject || "(\u65E0\u4E3B\u9898)"),
-          h8("div", { className: "v4-run-card-sub" }, `${m.from_addr} \u2192 ${m.to_addr}`)
+          h9(
+            "div",
+            { className: "v4-sp-row-facts" },
+            h9("time", null, new Date(m.created_at).toLocaleString("zh-CN"))
+          ),
+          h9("div", { className: "v4-run-card-title" }, m.subject || "(\u65E0\u4E3B\u9898)"),
+          h9("div", { className: "v4-run-card-sub" }, `${m.from_addr} \u2192 ${m.to_addr}`)
         ))
       )
     )
@@ -1562,30 +1924,39 @@ function MailboxPanel() {
 }
 
 // plugin/client/components/BrowserPanel.ts
-var import_react9 = __toESM(require("react"), 1);
-var h9 = import_react9.default.createElement;
+var import_react10 = __toESM(require("react"), 1);
+var h10 = import_react10.default.createElement;
 function RefreshIcon2() {
-  return h9(
+  return h10(
     "svg",
     { width: 14, height: 14, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
-    h9("polyline", { points: "23 4 23 10 17 10" }),
-    h9("path", { d: "M20.49 15a9 9 0 1 1-2.12-9.36L23 10" })
+    h10("polyline", { points: "23 4 23 10 17 10" }),
+    h10("path", { d: "M20.49 15a9 9 0 1 1-2.12-9.36L23 10" })
   );
 }
 function BrowserPanel() {
-  const [status, setStatus] = import_react9.default.useState(null);
-  const [note, setNote] = import_react9.default.useState("");
-  const [error, setError] = import_react9.default.useState(null);
-  const refresh = import_react9.default.useCallback(async () => {
+  const [status, setStatus] = import_react10.default.useState(null);
+  const [profiles, setProfiles] = import_react10.default.useState([]);
+  const [activeProfileId, setActiveProfileId] = import_react10.default.useState(null);
+  const [newName, setNewName] = import_react10.default.useState("");
+  const [newUrl, setNewUrl] = import_react10.default.useState("");
+  const [note, setNote] = import_react10.default.useState("");
+  const [error, setError] = import_react10.default.useState(null);
+  const refresh = import_react10.default.useCallback(async () => {
     try {
-      const { data } = await api("/browser/status");
-      setStatus(data);
+      const [{ data: st }, { data: pf }] = await Promise.all([
+        api("/browser/status"),
+        api("/browser/profiles")
+      ]);
+      setStatus(st);
+      setProfiles(pf.profiles || []);
+      setActiveProfileId(pf.activeProfileId ?? null);
       setError(null);
     } catch (err) {
       setError(err);
     }
   }, []);
-  import_react9.default.useEffect(() => {
+  import_react10.default.useEffect(() => {
     void refresh();
   }, [refresh]);
   const sleep = async () => {
@@ -1597,44 +1968,155 @@ function BrowserPanel() {
       setError(err);
     }
   };
-  return h9(
+  const toggleTakeover = async () => {
+    const next = !status?.liveSession?.takeoverActive;
+    try {
+      await api("/browser/takeover", { method: "POST", body: { active: next } });
+      setNote(next ? "\u5DF2\u5207\u6362\u4E3A\u4EBA\u5DE5\u63A5\u7BA1\uFF085 \u5206\u949F\u65E0\u64CD\u4F5C\u81EA\u52A8\u4EA4\u8FD8\uFF09" : "\u5DF2\u4EA4\u8FD8\u63A7\u5236\u6743\u7ED9 Dot");
+      await refresh();
+    } catch (err) {
+      setError(err);
+    }
+  };
+  const useProfile = async (id) => {
+    try {
+      await api("/browser/profiles/use", { method: "POST", body: { authProfileId: id, navigate: true } });
+      setNote(id ? "\u5DF2\u5207\u6362\u8D26\u53F7\u914D\u7F6E\uFF08\u65E7 @ref \u5DF2\u5931\u6548\uFF09" : "\u5DF2\u5207\u56DE\u9ED8\u8BA4\u533F\u540D\u914D\u7F6E");
+      await refresh();
+    } catch (err) {
+      setError(err);
+    }
+  };
+  const createProfile = async (ev) => {
+    ev.preventDefault();
+    if (!newName.trim()) return;
+    try {
+      await api("/browser/profiles", {
+        method: "POST",
+        body: { name: newName.trim(), url: newUrl.trim() }
+      });
+      setNewName("");
+      setNewUrl("");
+      setNote("\u5DF2\u65B0\u589E\u8D26\u53F7\u914D\u7F6E");
+      await refresh();
+    } catch (err) {
+      setError(err);
+    }
+  };
+  const deleteProfile = async (id) => {
+    try {
+      await api(`/browser/profiles/${encodeURIComponent(id)}`, { method: "DELETE" });
+      setNote("\u5DF2\u5220\u9664\u8D26\u53F7\u914D\u7F6E");
+      await refresh();
+    } catch (err) {
+      setError(err);
+    }
+  };
+  const live = status?.liveSession ?? null;
+  return h10(
     "div",
     { className: "v4-rs-pane" },
-    h9(
+    h10(
       "div",
       { className: "v4-rs-subhead" },
-      h9("span", { className: "v4-rs-subtitle" }, "\u4E91\u6D4F\u89C8\u5668"),
-      h9("button", {
+      h10("span", { className: "v4-rs-subtitle" }, "\u4E91\u6D4F\u89C8\u5668"),
+      h10("button", {
         type: "button",
         className: "v4-drawer-icon-btn",
         title: "\u5237\u65B0",
         "aria-label": "\u5237\u65B0",
         onClick: () => void refresh()
-      }, h9(RefreshIcon2))
+      }, h10(RefreshIcon2))
     ),
-    h9(
+    h10(
       "div",
       { className: "v4-run-detail" },
-      error && h9(ErrorBanner, { error, fallbackLayer: "browser", compact: true, onDismiss: () => setError(null) }),
-      note && h9("div", { className: "v4-drawer-card v4-muted" }, note),
-      !status && !error && h9("div", { className: "v4-drawer-card v4-muted" }, "\u6B63\u5728\u68C0\u67E5\u6D4F\u89C8\u5668\u72B6\u6001\u2026"),
-      status && h9(
-        "div",
-        { className: "v4-drawer-card" },
-        h9("div", { className: "v4-drawer-card-label" }, "\u8FD0\u884C\u73AF\u5883"),
-        h9("div", { className: "v4-list-row" }, h9("span", null, "\u4F20\u8F93\u6A21\u5F0F"), h9("strong", null, status.transport)),
-        h9("div", { className: "v4-list-row" }, h9("span", null, "\u5DF2\u914D\u7F6E\u8FDC\u7AEF"), h9("strong", null, status.remoteConfigured ? "\u662F" : "\u5426")),
-        status.remoteConfigured && h9(
+      error && h10(ErrorBanner, { error, fallbackLayer: "browser", compact: true, onDismiss: () => setError(null) }),
+      note && h10("div", { className: "v4-sp-section v4-muted" }, note),
+      !status && !error && h10("div", { className: "v4-sp-section v4-muted" }, "\u6B63\u5728\u68C0\u67E5\u6D4F\u89C8\u5668\u72B6\u6001\u2026"),
+      status && h10(
+        "section",
+        { className: "v4-sp-section" },
+        h10("div", { className: "v4-sp-head" }, h10("span", { className: "v4-sp-title" }, "\u8FD0\u884C\u73AF\u5883")),
+        h10("div", { className: "v4-list-row" }, h10("span", null, "\u4F20\u8F93\u6A21\u5F0F"), h10("strong", null, status.transport)),
+        h10("div", { className: "v4-list-row" }, h10("span", null, "\u63A7\u5236\u6743"), h10("strong", null, live?.takeoverActive ? "\u4EBA\u5DE5\u63A5\u7BA1" : "Dot \u63A7\u5236")),
+        h10("div", { className: "v4-list-row" }, h10("span", null, "\u5DF2\u914D\u7F6E\u8FDC\u7AEF"), h10("strong", null, status.remoteConfigured ? "\u662F" : "\u5426")),
+        status.remoteConfigured && h10(
           "div",
           { className: "v4-list-row" },
-          h9("span", null, "\u8FDC\u7AEF\u5065\u5EB7"),
-          h9("strong", null, status.remoteHealthy === null ? "\u672A\u77E5" : status.remoteHealthy ? "\u6B63\u5E38" : "\u4E0D\u53EF\u8FBE")
+          h10("span", null, "\u8FDC\u7AEF\u5065\u5EB7"),
+          h10("strong", null, status.remoteHealthy === null ? "\u672A\u77E5" : status.remoteHealthy ? "\u6B63\u5E38" : "\u4E0D\u53EF\u8FBE")
         ),
-        status.remoteConfigured && h9("button", { type: "button", className: "v4-ghost-btn", onClick: () => void sleep() }, "\u4F11\u7720\u6D4F\u89C8\u5668")
+        status.mcpEndpoint && h10(
+          "div",
+          { className: "v4-list-row" },
+          h10("span", null, "MCP \u7AEF\u70B9"),
+          h10("strong", null, status.mcpEndpoint)
+        ),
+        h10(
+          "div",
+          { className: "v4-inline-row" },
+          h10(
+            "button",
+            { type: "button", className: "v4-ghost-btn", onClick: () => void toggleTakeover() },
+            live?.takeoverActive ? "\u4EA4\u8FD8\u7ED9 Dot" : "\u4EBA\u5DE5\u63A5\u7BA1"
+          ),
+          status.remoteConfigured && h10("button", { type: "button", className: "v4-ghost-btn", onClick: () => void sleep() }, "\u4F11\u7720\u6D4F\u89C8\u5668")
+        )
       ),
-      status && !status.enabled && h9(
-        "div",
-        { className: "v4-drawer-card v4-muted" },
+      status && h10(
+        "section",
+        { className: "v4-sp-section" },
+        h10("div", { className: "v4-sp-head" }, h10("span", { className: "v4-sp-title" }, `\u8D26\u53F7\u914D\u7F6E\uFF08${profiles.length}\uFF09`)),
+        h10(
+          "div",
+          { className: "v4-list-row" },
+          h10("span", null, "\u9ED8\u8BA4\u533F\u540D"),
+          activeProfileId === null ? h10("strong", null, "\u5F53\u524D\u4F7F\u7528") : h10("button", { type: "button", className: "v4-ghost-btn", onClick: () => void useProfile(null) }, "\u5207\u6362")
+        ),
+        ...profiles.map((p) => h10(
+          "div",
+          { key: p.id, className: "v4-list-row" },
+          h10("span", { title: p.url || "" }, `${p.name}${p.cookieCount ? ` (${p.cookieCount} cookies)` : ""}`),
+          h10(
+            "div",
+            { className: "v4-inline-row" },
+            activeProfileId === p.id ? h10("strong", null, "\u5F53\u524D") : h10("button", { type: "button", className: "v4-ghost-btn", onClick: () => void useProfile(p.id) }, "\u5207\u6362"),
+            h10("button", { type: "button", className: "v4-ghost-btn", onClick: () => void deleteProfile(p.id) }, "\u5220")
+          )
+        )),
+        h10(
+          "form",
+          { className: "v4-form-stack", onSubmit: (ev) => void createProfile(ev) },
+          h10("input", {
+            type: "text",
+            placeholder: "\u65B0\u914D\u7F6E\u540D\uFF08\u5982 GitHub-A\uFF09",
+            value: newName,
+            onChange: (ev) => setNewName(ev.target.value)
+          }),
+          h10("input", {
+            type: "url",
+            placeholder: "\u53EF\u9009\u521D\u59CB URL\uFF08https://...\uFF09",
+            value: newUrl,
+            onChange: (ev) => setNewUrl(ev.target.value)
+          }),
+          h10("button", { type: "submit", className: "v4-ghost-btn" }, "\u6DFB\u52A0\u8D26\u53F7\u914D\u7F6E")
+        )
+      ),
+      live && live.recentActions.length > 0 && h10(
+        "section",
+        { className: "v4-sp-section" },
+        h10("div", { className: "v4-sp-head" }, h10("span", { className: "v4-sp-title" }, "\u6700\u8FD1\u64CD\u4F5C")),
+        ...live.recentActions.slice(0, 8).map((a) => h10(
+          "div",
+          { key: a.id, className: "v4-list-row" },
+          h10("span", null, `${a.tool}${a.target ? ` \xB7 ${a.target}` : ""}`),
+          h10("strong", null, `${a.status}`)
+        ))
+      ),
+      status && !status.enabled && h10(
+        "section",
+        { className: "v4-sp-section v4-muted" },
         "\u5728\u8BBE\u7F6E\u4E2D\u5F00\u542F\u4E91\u6D4F\u89C8\u5668\u5E76\u914D\u7F6E DSHBOT_BROWSER_URL / DSHBOT_BROWSER_STREAM=1 \u540E\u53EF\u542F\u7528 ws-v2 \u5B9E\u65F6\u753B\u9762\u3002"
       )
     )
@@ -1642,8 +2124,8 @@ function BrowserPanel() {
 }
 
 // plugin/client/components/SettingsModal.ts
-var import_react10 = __toESM(require("react"), 1);
-var h10 = import_react10.default.createElement;
+var import_react11 = __toESM(require("react"), 1);
+var h11 = import_react11.default.createElement;
 function SettingsModal({
   dot,
   memories,
@@ -1656,18 +2138,18 @@ function SettingsModal({
   onDeleteSchedule,
   onClose
 }) {
-  const [tab, setTab] = import_react10.default.useState("profile");
-  const [name, setName] = import_react10.default.useState(dot?.name || "Dot");
-  const [memText, setMemText] = import_react10.default.useState("");
-  const [schName, setSchName] = import_react10.default.useState("");
-  const [schTime, setSchTime] = import_react10.default.useState("09:00");
-  const [schPrompt, setSchPrompt] = import_react10.default.useState("");
+  const [tab, setTab] = import_react11.default.useState("profile");
+  const [name, setName] = import_react11.default.useState(dot?.name || "Dot");
+  const [memText, setMemText] = import_react11.default.useState("");
+  const [schName, setSchName] = import_react11.default.useState("");
+  const [schTime, setSchTime] = import_react11.default.useState("09:00");
+  const [schPrompt, setSchPrompt] = import_react11.default.useState("");
   const tabs = [
     ["profile", "\u8D44\u6599"],
     ["memories", `\u8BB0\u5FC6 (${memories.length})`],
     ["schedules", `\u5B9A\u65F6 (${schedules.length})`]
   ];
-  return h10(
+  return h11(
     "div",
     {
       className: "v4-scrim",
@@ -1675,60 +2157,60 @@ function SettingsModal({
         if (e.target === e.currentTarget) onClose();
       }
     },
-    h10(
+    h11(
       "div",
       { className: "v4-modal", role: "dialog", "aria-label": "DshbOT \u8BBE\u7F6E" },
-      h10(
+      h11(
         "div",
         { className: "v4-modal-head" },
-        h10("strong", null, "Dot \u8BBE\u7F6E"),
-        h10("button", { type: "button", className: "v4-icon-btn", onClick: onClose }, "\xD7")
+        h11("strong", null, "Dot \u8BBE\u7F6E"),
+        h11("button", { type: "button", className: "v4-icon-btn", onClick: onClose }, "\xD7")
       ),
-      h10(
+      h11(
         "div",
         { className: "v4-tabs" },
-        tabs.map(([id, label]) => h10("button", {
+        tabs.map(([id, label]) => h11("button", {
           key: id,
           type: "button",
           className: `v4-tab${tab === id ? " is-on" : ""}`,
           onClick: () => setTab(id)
         }, label))
       ),
-      h10(
+      h11(
         "div",
         { className: "v4-modal-body" },
-        tab === "profile" && h10(
+        tab === "profile" && h11(
           "div",
           { className: "v4-form-stack" },
-          h10(
+          h11(
             "label",
             null,
             "\u540D\u5B57",
-            h10("input", {
+            h11("input", {
               value: name,
               maxLength: 40,
               onChange: (e) => setName(e.target.value)
             })
           ),
-          h10("div", { className: "v4-muted" }, `\u5F53\u524D\u8BDD\u9898\u6570\uFF1A${topics.length}`),
-          h10("button", {
+          h11("div", { className: "v4-muted" }, `\u5F53\u524D\u8BDD\u9898\u6570\uFF1A${topics.length}`),
+          h11("button", {
             type: "button",
             className: "v4-primary-btn",
             onClick: () => void onSaveDot({ name: name.trim() || "Dot" })
           }, "\u4FDD\u5B58")
         ),
-        tab === "memories" && h10(
+        tab === "memories" && h11(
           "div",
           { className: "v4-form-stack" },
-          h10(
+          h11(
             "div",
             { className: "v4-inline-row" },
-            h10("input", {
+            h11("input", {
               value: memText,
               placeholder: "\u6DFB\u52A0\u4E00\u6761\u957F\u671F\u8BB0\u5FC6\u2026",
               onChange: (e) => setMemText(e.target.value)
             }),
-            h10("button", {
+            h11("button", {
               type: "button",
               className: "v4-primary-btn",
               disabled: !memText.trim(),
@@ -1738,33 +2220,33 @@ function SettingsModal({
               }
             }, "\u6DFB\u52A0")
           ),
-          memories.map((m) => h10(
+          memories.map((m) => h11(
             "div",
             { key: m.id, className: "v4-list-row" },
-            h10("span", null, m.content),
-            h10("button", { type: "button", className: "v4-ghost-btn", onClick: () => onDeleteMemory(m.id) }, "\u5220\u9664")
+            h11("span", null, m.content),
+            h11("button", { type: "button", className: "v4-ghost-btn", onClick: () => onDeleteMemory(m.id) }, "\u5220\u9664")
           ))
         ),
-        tab === "schedules" && h10(
+        tab === "schedules" && h11(
           "div",
           { className: "v4-form-stack" },
-          h10("input", {
+          h11("input", {
             value: schName,
             placeholder: "\u4EFB\u52A1\u540D\uFF08\u53EF\u9009\uFF09",
             onChange: (e) => setSchName(e.target.value)
           }),
-          h10("input", {
+          h11("input", {
             value: schTime,
             placeholder: "HH:MM",
             onChange: (e) => setSchTime(e.target.value)
           }),
-          h10("textarea", {
+          h11("textarea", {
             value: schPrompt,
             rows: 3,
             placeholder: "\u5230\u70B9\u8981\u6267\u884C\u7684\u4EFB\u52A1\u2026",
             onChange: (e) => setSchPrompt(e.target.value)
           }),
-          h10("button", {
+          h11("button", {
             type: "button",
             className: "v4-primary-btn",
             disabled: !schPrompt.trim(),
@@ -1774,11 +2256,11 @@ function SettingsModal({
               setSchPrompt("");
             }
           }, "\u6DFB\u52A0\u5B9A\u65F6\u4EFB\u52A1"),
-          schedules.map((s) => h10(
+          schedules.map((s) => h11(
             "div",
             { key: s.id, className: "v4-list-row" },
-            h10("span", null, `${s.timeHhmm} \xB7 ${s.name || s.prompt.slice(0, 24)}`),
-            h10("button", { type: "button", className: "v4-ghost-btn", onClick: () => onDeleteSchedule(s.id) }, "\u5220\u9664")
+            h11("span", null, `${s.timeHhmm} \xB7 ${s.name || s.prompt.slice(0, 24)}`),
+            h11("button", { type: "button", className: "v4-ghost-btn", onClick: () => onDeleteSchedule(s.id) }, "\u5220\u9664")
           ))
         )
       )
@@ -1787,48 +2269,48 @@ function SettingsModal({
 }
 
 // plugin/client/SessionTemplate.ts
-var h11 = import_react11.default.createElement;
+var h12 = import_react12.default.createElement;
 function MoreDotsIcon() {
-  return h11(
+  return h12(
     "svg",
     { width: 16, height: 16, viewBox: "0 0 16 16", fill: "currentColor", "aria-hidden": "true" },
-    h11("circle", { cx: 3.5, cy: 8, r: 1.2 }),
-    h11("circle", { cx: 8, cy: 8, r: 1.2 }),
-    h11("circle", { cx: 12.5, cy: 8, r: 1.2 })
+    h12("circle", { cx: 3.5, cy: 8, r: 1.2 }),
+    h12("circle", { cx: 8, cy: 8, r: 1.2 }),
+    h12("circle", { cx: 12.5, cy: 8, r: 1.2 })
   );
 }
 function MailSmallIcon() {
-  return h11(
+  return h12(
     "svg",
     { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
-    h11("rect", { x: 2, y: 4, width: 20, height: 16, rx: 3 }),
-    h11("polyline", { points: "22 6 12 13 2 6" })
+    h12("rect", { x: 2, y: 4, width: 20, height: 16, rx: 3 }),
+    h12("polyline", { points: "22 6 12 13 2 6" })
   );
 }
 function BrowserSmallIcon() {
-  return h11(
+  return h12(
     "svg",
     { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
-    h11("circle", { cx: 12, cy: 12, r: 9 }),
-    h11("line", { x1: 3.6, y1: 9, x2: 20.4, y2: 9 }),
-    h11("line", { x1: 3.6, y1: 15, x2: 20.4, y2: 15 }),
-    h11("path", { d: "M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" })
+    h12("circle", { cx: 12, cy: 12, r: 9 }),
+    h12("line", { x1: 3.6, y1: 9, x2: 20.4, y2: 9 }),
+    h12("line", { x1: 3.6, y1: 15, x2: 20.4, y2: 15 }),
+    h12("path", { d: "M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" })
   );
 }
 function RunsSmallIcon() {
-  return h11(
+  return h12(
     "svg",
     { width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
-    h11("line", { x1: 8, y1: 6, x2: 20, y2: 6 }),
-    h11("line", { x1: 8, y1: 12, x2: 20, y2: 12 }),
-    h11("line", { x1: 8, y1: 18, x2: 20, y2: 18 }),
-    h11("circle", { cx: 4, cy: 6, r: 1, fill: "currentColor" }),
-    h11("circle", { cx: 4, cy: 12, r: 1, fill: "currentColor" }),
-    h11("circle", { cx: 4, cy: 18, r: 1, fill: "currentColor" })
+    h12("line", { x1: 8, y1: 6, x2: 20, y2: 6 }),
+    h12("line", { x1: 8, y1: 12, x2: 20, y2: 12 }),
+    h12("line", { x1: 8, y1: 18, x2: 20, y2: 18 }),
+    h12("circle", { cx: 4, cy: 6, r: 1, fill: "currentColor" }),
+    h12("circle", { cx: 4, cy: 12, r: 1, fill: "currentColor" }),
+    h12("circle", { cx: 4, cy: 18, r: 1, fill: "currentColor" })
   );
 }
 function SidebarRightIcon({ open }) {
-  return h11(
+  return h12(
     "svg",
     {
       width: 16,
@@ -1841,9 +2323,9 @@ function SidebarRightIcon({ open }) {
       strokeLinejoin: "round",
       "aria-hidden": "true"
     },
-    h11("rect", { x: 1.75, y: 2.5, width: 12.5, height: 11, rx: 2 }),
-    h11("line", { x1: 10.25, y1: 2.5, x2: 10.25, y2: 13.5 }),
-    open && h11("rect", { x: 10.75, y: 3.25, width: 2.75, height: 9.5, rx: 0.75, fill: "currentColor", stroke: "none", opacity: 0.25 })
+    h12("rect", { x: 1.75, y: 2.5, width: 12.5, height: 11, rx: 2 }),
+    h12("line", { x1: 10.25, y1: 2.5, x2: 10.25, y2: 13.5 }),
+    open && h12("rect", { x: 10.75, y: 3.25, width: 2.75, height: 9.5, rx: 0.75, fill: "currentColor", stroke: "none", opacity: 0.25 })
   );
 }
 function SessionTemplate(props) {
@@ -1878,7 +2360,7 @@ function SessionTemplate(props) {
     threadRef: externalThreadRef,
     onJumpTo,
     runs,
-    defaultSideTab = "runs",
+    defaultSideTab = "session",
     memories,
     schedules,
     onSaveDot,
@@ -1889,13 +2371,13 @@ function SessionTemplate(props) {
     markdownRenderer,
     labels
   } = props;
-  const [sidePanel, setSidePanel] = import_react11.default.useState("");
-  const [cornerPopover, setCornerPopover] = import_react11.default.useState("");
-  const [lastTab, setLastTab] = import_react11.default.useState(defaultSideTab);
-  const [sidebarWidth, setSidebarWidth] = import_react11.default.useState(null);
-  const [settingsOpen, setSettingsOpen] = import_react11.default.useState(false);
-  const [profileOpen, setProfileOpen] = import_react11.default.useState(false);
-  const [avatarFrame, setAvatarFrame] = import_react11.default.useState(() => {
+  const [sidePanel, setSidePanel] = import_react12.default.useState("");
+  const [cornerPopover, setCornerPopover] = import_react12.default.useState("");
+  const [lastTab, setLastTab] = import_react12.default.useState(defaultSideTab);
+  const [sidebarWidth, setSidebarWidth] = import_react12.default.useState(null);
+  const [settingsOpen, setSettingsOpen] = import_react12.default.useState(false);
+  const [profileOpen, setProfileOpen] = import_react12.default.useState(false);
+  const [avatarFrame, setAvatarFrame] = import_react12.default.useState(() => {
     try {
       const saved = localStorage.getItem("dshbot.avatarFrame");
       return saved === "ring" || saved === "glow" || saved === "gradient" || saved === "dashed" ? saved : "default";
@@ -1903,10 +2385,10 @@ function SessionTemplate(props) {
       return "default";
     }
   });
-  const internalThreadRef = import_react11.default.useRef(null);
-  const cornerRef = import_react11.default.useRef(null);
+  const internalThreadRef = import_react12.default.useRef(null);
+  const cornerRef = import_react12.default.useRef(null);
   const threadRef = externalThreadRef ?? internalThreadRef;
-  import_react11.default.useEffect(() => {
+  import_react12.default.useEffect(() => {
     if (!cornerPopover) return;
     const onDown = (e) => {
       if (cornerRef.current && !cornerRef.current.contains(e.target)) {
@@ -1923,7 +2405,7 @@ function SessionTemplate(props) {
       window.removeEventListener("keydown", onKey);
     };
   }, [cornerPopover]);
-  const topicMap = import_react11.default.useMemo(() => new Map(topics.map((t) => [t.id, t.title])), [topics]);
+  const topicMap = import_react12.default.useMemo(() => new Map(topics.map((t) => [t.id, t.title])), [topics]);
   const activeTopicTitle = topicFilter !== "all" ? topicMap.get(topicFilter) || "" : "";
   const openTab = (tab) => {
     setLastTab(tab);
@@ -1952,46 +2434,46 @@ function SessionTemplate(props) {
     const el = document.getElementById(`v4-msg-${messageId}`) ?? threadRef.current?.querySelector(`[data-msg-id="${CSS.escape(messageId)}"]`);
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
   });
-  return h11(
+  return h12(
     "div",
     { className: "v4-shell" },
     // =========================================================================
     // 1. 左侧主会话列（对应 DSH Session 主视图：Header + Error + Thread + Composer）
     // =========================================================================
-    h11(
+    h12(
       "main",
       { className: "v4-main" },
       // [Slot: session.header] 40px 单行顶栏（当前按需隐藏，可通过 showHeader=true 开启）
-      showHeader && h11(
+      showHeader && h12(
         "header",
         { className: "v4-header-wrap" },
-        h11(
+        h12(
           "div",
           { className: "v4-head" },
           // 左侧：标题 + 连接状态 + 当前话题筛选胶囊
-          h11(
+          h12(
             "div",
             { className: "v4-brand" },
-            h11("span", { className: "v4-title" }, dot.name),
-            h11(
+            h12("span", { className: "v4-title" }, dot.name),
+            h12(
               "span",
               { className: "v4-status-pill" },
-              h11("span", { className: `v4-dot${connected ? " is-live" : ""}` }),
+              h12("span", { className: `v4-dot${connected ? " is-live" : ""}` }),
               connected ? "\u5728\u7EBF" : "\u91CD\u8FDE\u4E2D"
             ),
-            activeTopicTitle && h11("button", {
+            activeTopicTitle && h12("button", {
               type: "button",
               className: "v4-filter-chip",
               title: "\u6E05\u9664\u8BDD\u9898\u7B5B\u9009",
               onClick: () => onChangeTopicFilter("all")
             }, `# ${activeTopicTitle} \xD7`)
           ),
-          h11("span", { className: "v4-head-spacer" }),
+          h12("span", { className: "v4-head-spacer" }),
           // 右侧工具区：话题下拉 + 设置按钮 + right-sidebar 开关
-          h11(
+          h12(
             "div",
             { className: "v4-head-actions" },
-            topics.length > 0 && h11(
+            topics.length > 0 && h12(
               "select",
               {
                 className: "v4-topic-select",
@@ -1999,29 +2481,29 @@ function SessionTemplate(props) {
                 value: topicFilter,
                 onChange: (e) => onChangeTopicFilter(e.target.value)
               },
-              h11("option", { value: "all" }, "\u5168\u90E8\u8BDD\u9898"),
-              topics.map((t) => h11("option", { key: t.id, value: t.id }, `# ${t.title}`))
+              h12("option", { value: "all" }, "\u5168\u90E8\u8BDD\u9898"),
+              topics.map((t) => h12("option", { key: t.id, value: t.id }, `# ${t.title}`))
             ),
-            h11("button", { type: "button", className: "v4-ghost-btn", onClick: () => setSettingsOpen(true) }, "\u8BBE\u7F6E"),
-            h11("button", {
+            h12("button", { type: "button", className: "v4-ghost-btn", onClick: () => setSettingsOpen(true) }, "\u8BBE\u7F6E"),
+            h12("button", {
               type: "button",
               className: `v4-head-icon-btn${sidePanel ? " is-active" : ""}`,
               title: sidePanel ? "\u6536\u8D77\u53F3\u4FA7\u680F" : "\u5C55\u5F00\u53F3\u4FA7\u680F",
               "aria-label": sidePanel ? "\u6536\u8D77\u53F3\u4FA7\u680F" : "\u5C55\u5F00\u53F3\u4FA7\u680F",
               "aria-pressed": Boolean(sidePanel),
               onClick: toggleSidebar
-            }, h11(SidebarRightIcon, { open: Boolean(sidePanel) }))
+            }, h12(SidebarRightIcon, { open: Boolean(sidePanel) }))
           )
         )
       ),
       // [Slot: session.cornerActions] 右上角按钮组：前几个按钮在下方直接弹出浮层，最右侧 [◫] 开关 right-sidebar
-      !showHeader && h11(
+      !showHeader && h12(
         "div",
         { className: "v4-top-corner-wrap", ref: cornerRef },
-        h11(
+        h12(
           "div",
           { className: "v4-top-corner-actions" },
-          h11("button", {
+          h12("button", {
             type: "button",
             className: "v4-head-icon-btn",
             title: "\u8BBE\u7F6E",
@@ -2030,29 +2512,29 @@ function SessionTemplate(props) {
               setCornerPopover("");
               setSettingsOpen(true);
             }
-          }, h11(MoreDotsIcon)),
-          h11("button", {
+          }, h12(MoreDotsIcon)),
+          h12("button", {
             type: "button",
             className: `v4-head-icon-btn${cornerPopover === "mail" ? " is-active" : ""}`,
             title: "\u90AE\u7BB1",
             "aria-label": "\u90AE\u7BB1",
             onClick: () => setCornerPopover((p) => p === "mail" ? "" : "mail")
-          }, h11(MailSmallIcon)),
-          h11("button", {
+          }, h12(MailSmallIcon)),
+          h12("button", {
             type: "button",
             className: `v4-head-icon-btn${cornerPopover === "browser" ? " is-active" : ""}`,
             title: "\u6D4F\u89C8\u5668",
             "aria-label": "\u6D4F\u89C8\u5668",
             onClick: () => setCornerPopover((p) => p === "browser" ? "" : "browser")
-          }, h11(BrowserSmallIcon)),
-          h11("button", {
+          }, h12(BrowserSmallIcon)),
+          h12("button", {
             type: "button",
             className: `v4-head-icon-btn${cornerPopover === "runs" ? " is-active" : ""}`,
             title: "\u8FD0\u884C\u8BB0\u5F55",
             "aria-label": "\u8FD0\u884C\u8BB0\u5F55",
             onClick: () => setCornerPopover((p) => p === "runs" ? "" : "runs")
-          }, h11(RunsSmallIcon)),
-          h11("button", {
+          }, h12(RunsSmallIcon)),
+          h12("button", {
             type: "button",
             className: `v4-head-icon-btn${sidePanel ? " is-active" : ""}`,
             title: sidePanel ? "\u6536\u8D77\u53F3\u4FA7\u680F" : "\u5C55\u5F00\u53F3\u4FA7\u680F",
@@ -2062,34 +2544,34 @@ function SessionTemplate(props) {
               setCornerPopover("");
               toggleSidebar();
             }
-          }, h11(SidebarRightIcon, { open: Boolean(sidePanel) }))
+          }, h12(SidebarRightIcon, { open: Boolean(sidePanel) }))
         ),
         // 顶部按钮正下方弹出的独立浮层（不占用右侧栏）
-        cornerPopover && h11(
+        cornerPopover && h12(
           "div",
           {
             className: "v4-corner-popover",
             role: "dialog",
             "aria-label": cornerPopover === "mail" ? "\u90AE\u7BB1" : cornerPopover === "browser" ? "\u6D4F\u89C8\u5668" : "\u8FD0\u884C\u8BB0\u5F55"
           },
-          cornerPopover === "runs" && h11(RunDrawer, {
+          cornerPopover === "runs" && h12(RunDrawer, {
             runs,
             topics,
             markdownRenderer,
             labels
           }),
-          cornerPopover === "mail" && h11(MailboxPanel),
-          cornerPopover === "browser" && h11(BrowserPanel)
+          cornerPopover === "mail" && h12(MailboxPanel),
+          cornerPopover === "browser" && h12(BrowserPanel)
         )
       ),
       // [Slot: session.banner] 错误提示横幅
-      error && h11(
+      error && h12(
         "div",
         { className: "v4-err-wrap" },
-        h11(ErrorBanner, { error, onDismiss: onDismissError })
+        h12(ErrorBanner, { error, onDismiss: onDismissError })
       ),
       // [Slot: session.thread] 主对话区组件（ConversationThread）
-      h11(ConversationThread, {
+      h12(ConversationThread, {
         dotName: dot.name,
         dotAvatar: dot.avatar,
         connected,
@@ -2116,7 +2598,7 @@ function SessionTemplate(props) {
         labels
       }),
       // [Slot: session.composer] 底部输入区
-      h11(Composer, {
+      h12(Composer, {
         draft,
         onDraft,
         attachments,
@@ -2135,7 +2617,7 @@ function SessionTemplate(props) {
         onStop
       }),
       // [Slot: session.profileOverlay] 独立悬浮在主会话区上的修改页（不遮挡 DSH left-sidebar，且相对主会话区居中）
-      profileOpen && h11(ProfileEditModal, {
+      profileOpen && h12(ProfileEditModal, {
         dot,
         avatarFrame,
         onSave: async ({ name, avatar, avatarFrame: nextFrame }) => {
@@ -2153,7 +2635,7 @@ function SessionTemplate(props) {
     // =========================================================================
     // 2. 右侧栏（模仿 DSH 宿主 sidebar.right 插槽 + dockkit 标签栏）
     // =========================================================================
-    sidePanel && h11(
+    sidePanel && h12(
       "aside",
       {
         className: "v4-right-sidebar",
@@ -2161,70 +2643,71 @@ function SessionTemplate(props) {
         style: sidebarWidth ? { width: `${sidebarWidth}px` } : void 0
       },
       // 左侧拖拽调宽线
-      h11("div", {
+      h12("div", {
         className: "v4-rs-divider",
         role: "separator",
         "aria-orientation": "vertical",
         title: "\u62D6\u62FD\u8C03\u6574\u5BBD\u5EA6",
         onPointerDown: startResize
       }),
-      // [Slot: sidebar.right.tabStrip] 40px 顶部标签栏 + 收起按钮
-      h11(
+      // [Slot: sidebar.right.tabStrip] 40px 顶部标签栏 + 收起按钮（1:1 对齐 DSH「🧭 开始」栏）
+      h12(
         "div",
         { className: "v4-rs-tabstrip", role: "tablist", "aria-label": "\u53F3\u4FA7\u9762\u677F\u5207\u6362" },
-        h11(
+        h12("button", {
+          type: "button",
+          role: "tab",
+          "aria-selected": sidePanel === "session",
+          className: `v4-rs-tab${sidePanel === "session" ? " is-active" : ""}`,
+          onClick: () => openTab("session")
+        }, h12("span", { className: "v4-rs-tab-label" }, "\u{1F9ED} \u5F00\u59CB")),
+        sidePanel !== "session" && h12(
           "button",
           {
             type: "button",
             role: "tab",
-            "aria-selected": sidePanel === "runs",
-            className: `v4-rs-tab${sidePanel === "runs" ? " is-active" : ""}`,
-            onClick: () => openTab("runs")
+            "aria-selected": true,
+            className: "v4-rs-tab is-active",
+            onClick: () => openTab(sidePanel)
           },
-          h11("span", { className: "v4-rs-tab-label" }, "\u8FD0\u884C\u8BB0\u5F55"),
-          runs.length > 0 && h11("span", { className: "v4-tab-badge" }, runs.length)
+          h12(
+            "span",
+            { className: "v4-rs-tab-label" },
+            sidePanel === "runs" ? "\u8FD0\u884C\u8BB0\u5F55" : sidePanel === "mail" ? "\u90AE\u7BB1" : "\u6D4F\u89C8\u5668"
+          ),
+          sidePanel === "runs" && runs.length > 0 && h12("span", { className: "v4-tab-badge" }, runs.length)
         ),
-        h11("button", {
-          type: "button",
-          role: "tab",
-          "aria-selected": sidePanel === "mail",
-          className: `v4-rs-tab${sidePanel === "mail" ? " is-active" : ""}`,
-          onClick: () => openTab("mail")
-        }, h11("span", { className: "v4-rs-tab-label" }, "\u90AE\u7BB1")),
-        h11("button", {
-          type: "button",
-          role: "tab",
-          "aria-selected": sidePanel === "browser",
-          className: `v4-rs-tab${sidePanel === "browser" ? " is-active" : ""}`,
-          onClick: () => openTab("browser")
-        }, h11("span", { className: "v4-rs-tab-label" }, "\u6D4F\u89C8\u5668")),
-        h11("span", { className: "v4-rs-spacer" }),
-        h11("button", {
+        h12("span", { className: "v4-rs-spacer" }),
+        h12("button", {
           type: "button",
           className: "v4-rs-icon-btn",
           title: "\u6536\u8D77\u53F3\u4FA7\u680F",
           "aria-label": "\u6536\u8D77\u53F3\u4FA7\u680F",
           onClick: () => setSidePanel("")
-        }, h11(SidebarRightIcon, { open: true }))
+        }, h12(SidebarRightIcon, { open: true }))
       ),
       // [Slot: sidebar.right.pane.tab] 各面板主体
-      h11(
+      h12(
         "div",
         { className: "v4-rs-body" },
-        sidePanel === "runs" && h11(RunDrawer, {
+        sidePanel === "session" && h12(SessionPanel, {
+          onOpenSettings: () => setSettingsOpen(true),
+          onOpenTab: (t) => openTab(t)
+        }),
+        sidePanel === "runs" && h12(RunDrawer, {
           runs,
           topics,
           markdownRenderer,
           labels
         }),
-        sidePanel === "mail" && h11(MailboxPanel),
-        sidePanel === "browser" && h11(BrowserPanel)
+        sidePanel === "mail" && h12(MailboxPanel),
+        sidePanel === "browser" && h12(BrowserPanel)
       )
     ),
     // =========================================================================
     // 3. 设置弹窗（Dot 配置、长期记忆、定时任务、话题管理）
     // =========================================================================
-    settingsOpen && h11(SettingsModal, {
+    settingsOpen && h12(SettingsModal, {
       dot,
       memories,
       schedules,
@@ -2243,7 +2726,7 @@ function SessionTemplate(props) {
 }
 
 // plugin/client/App.ts
-var h12 = import_react12.default.createElement;
+var h13 = import_react13.default.createElement;
 function formatElapsed(ms) {
   const sec = Math.max(0, Math.floor(ms / 1e3));
   if (sec < 60) return `${sec}\u79D2`;
@@ -2252,40 +2735,40 @@ function formatElapsed(ms) {
   return rem > 0 ? `${min}\u5206${rem}\u79D2` : `${min}\u5206`;
 }
 function App({ markdownRenderer, labels }) {
-  const [dot, setDot] = import_react12.default.useState({ id: "dot-primary", name: "Dot" });
-  const [topics, setTopics] = import_react12.default.useState([]);
-  const [topicFilter, setTopicFilter] = import_react12.default.useState("all");
-  const [messages, setMessages] = import_react12.default.useState([]);
-  const [hasMore, setHasMore] = import_react12.default.useState(false);
-  const [runs, setRuns] = import_react12.default.useState([]);
-  const [memories, setMemories] = import_react12.default.useState([]);
-  const [schedules, setSchedules] = import_react12.default.useState([]);
-  const [running, setRunning] = import_react12.default.useState(false);
-  const [streamText, setStreamText] = import_react12.default.useState("");
-  const [draft, setDraft] = import_react12.default.useState("");
-  const [attachments, setAttachments] = import_react12.default.useState([]);
-  const [replyTo, setReplyTo] = import_react12.default.useState(null);
-  const [targetTopicId, setTargetTopicId] = import_react12.default.useState(null);
-  const [sending, setSending] = import_react12.default.useState(false);
-  const [error, setError] = import_react12.default.useState(null);
-  const [connected, setConnected] = import_react12.default.useState(false);
-  const [now, setNow] = import_react12.default.useState(() => Date.now());
-  const threadRef = import_react12.default.useRef(null);
-  const activeRun = import_react12.default.useMemo(() => runs.find((r) => r.status === "running") || null, [runs]);
-  import_react12.default.useEffect(() => {
+  const [dot, setDot] = import_react13.default.useState({ id: "dot-primary", name: "Dot" });
+  const [topics, setTopics] = import_react13.default.useState([]);
+  const [topicFilter, setTopicFilter] = import_react13.default.useState("all");
+  const [messages, setMessages] = import_react13.default.useState([]);
+  const [hasMore, setHasMore] = import_react13.default.useState(false);
+  const [runs, setRuns] = import_react13.default.useState([]);
+  const [memories, setMemories] = import_react13.default.useState([]);
+  const [schedules, setSchedules] = import_react13.default.useState([]);
+  const [running, setRunning] = import_react13.default.useState(false);
+  const [streamText, setStreamText] = import_react13.default.useState("");
+  const [draft, setDraft] = import_react13.default.useState("");
+  const [attachments, setAttachments] = import_react13.default.useState([]);
+  const [replyTo, setReplyTo] = import_react13.default.useState(null);
+  const [targetTopicId, setTargetTopicId] = import_react13.default.useState(null);
+  const [sending, setSending] = import_react13.default.useState(false);
+  const [error, setError] = import_react13.default.useState(null);
+  const [connected, setConnected] = import_react13.default.useState(false);
+  const [now, setNow] = import_react13.default.useState(() => Date.now());
+  const threadRef = import_react13.default.useRef(null);
+  const activeRun = import_react13.default.useMemo(() => runs.find((r) => r.status === "running") || null, [runs]);
+  import_react13.default.useEffect(() => {
     if (!running) return void 0;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1e3);
     return () => clearInterval(timer);
   }, [running]);
-  const loadMessages = import_react12.default.useCallback(async (filter = topicFilter) => {
+  const loadMessages = import_react13.default.useCallback(async (filter = topicFilter) => {
     const qs = filter && filter !== "all" ? `?topicId=${encodeURIComponent(filter)}` : "";
     const { data } = await api(`/messages${qs}`);
     setMessages(data.messages || []);
     setHasMore(Boolean(data.hasMore));
     setRunning(Boolean(data.running));
   }, [topicFilter]);
-  const loadBootstrap = import_react12.default.useCallback(async () => {
+  const loadBootstrap = import_react13.default.useCallback(async () => {
     try {
       const [{ data: state }, { data: runData }, { data: memData }, { data: schData }] = await Promise.all([
         api("/state"),
@@ -2305,7 +2788,7 @@ function App({ markdownRenderer, labels }) {
       setError(err);
     }
   }, [loadMessages]);
-  import_react12.default.useEffect(() => {
+  import_react13.default.useEffect(() => {
     void loadBootstrap();
     return subscribeEvents({
       hello: (p) => setRunning(Boolean(p.running)),
@@ -2347,7 +2830,7 @@ function App({ markdownRenderer, labels }) {
       onError: () => setConnected(false)
     });
   }, [loadBootstrap]);
-  import_react12.default.useEffect(() => {
+  import_react13.default.useEffect(() => {
     const el = threadRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, streamText, running]);
@@ -2396,7 +2879,7 @@ function App({ markdownRenderer, labels }) {
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
   const elapsedText = activeRun?.startedAt ? formatElapsed(now - activeRun.startedAt) : "";
-  return h12(SessionTemplate, {
+  return h13(SessionTemplate, {
     dot,
     connected,
     running,
@@ -2463,10 +2946,10 @@ function App({ markdownRenderer, labels }) {
 }
 
 // plugin/client/styles.css
-var styles_default = ".v4-shell {\n  --bg: var(--dsw-alias-bg-base, light-dark(#ffffff, #111114));\n  --surface: var(--dsw-alias-bg-layer-1, light-dark(#ffffff, #18181c));\n  --soft: var(--dsw-alias-interactive-bg-hover, light-dark(#f4f6f9, #222228));\n  --soft-hover: var(--dsw-alias-interactive-bg-active, light-dark(#ebeef4, #2a2a32));\n  --line: var(--dsw-alias-border-l4, light-dark(#e5e7eb, #2c2c35));\n  --line-strong: var(--dsw-alias-border-l3, light-dark(#d1d5db, #3b3b46));\n  --ink: var(--dsw-alias-label-primary, light-dark(#111827, #f3f4f6));\n  --muted: var(--dsw-alias-label-secondary, light-dark(#6b7280, #9ca3af));\n  --muted-2: var(--dsw-alias-label-tertiary, light-dark(#9ca3af, #6b7280));\n  --accent: var(--dsw-alias-state-business-primary, light-dark(#2563eb, #3b82f6));\n  --accent-ink: #ffffff;\n  --accent-soft: light-dark(#eef4ff, #1e2b42);\n  --accent-line: light-dark(#dbeafe, #2d3f5e);\n  --user-bg: var(--dsw-alias-bg-user-bubble, light-dark(#eef2f7, #27272c));\n  --user-ink: var(--dsw-alias-label-primary, light-dark(#111827, #f3f4f6));\n  --cta: light-dark(#18181b, #f4f4f6);\n  --cta-ink: light-dark(#ffffff, #111114);\n  --shadow-card: light-dark(0 2px 12px rgba(15, 23, 42, 0.05), 0 4px 16px rgba(0, 0, 0, 0.35));\n  --dsh-chat-content-width: min(calc(100% - 32px), 780px);\n  display: flex;\n  height: 100%;\n  min-height: 0;\n  overflow: hidden;\n  background: var(--bg);\n  color: var(--ink);\n  font-size: 14px;\n  line-height: 1.5;\n}\n\n.v4-main {\n  position: relative;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n  background: var(--bg);\n}\n\n/* Header & Session Tabs */\n.v4-header-wrap {\n  background: var(--surface);\n  border-bottom: 1px solid var(--line);\n}\n\n.v4-head {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-height: 40px;\n  padding: 6px 16px;\n}\n\n.v4-head-icon-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm, 6px);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  cursor: pointer;\n  flex: none;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-head-icon-btn:hover,\n.v4-head-icon-btn.is-active {\n  background: var(--soft);\n  color: var(--dsw-alias-label-primary, var(--ink));\n}\n\n.v4-brand {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.v4-title {\n  font-size: 15px;\n  font-weight: 600;\n  letter-spacing: -0.01em;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.v4-status-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  background: var(--soft);\n  color: var(--muted);\n  font-size: 11.5px;\n  font-weight: 500;\n}\n\n.v4-dot {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--muted-2);\n}\n\n.v4-dot.is-live {\n  background: #22c55e;\n}\n\n.v4-filter-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  background: var(--accent-soft);\n  color: var(--accent);\n  border: 1px solid var(--accent-line);\n  font-size: 11.5px;\n  font-weight: 500;\n  cursor: pointer;\n}\n\n.v4-head-spacer {\n  flex: 1;\n}\n\n.v4-head-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.v4-topic-select {\n  font: inherit;\n  font-size: 12px;\n  padding: 4px 10px;\n  border-radius: 8px;\n  border: 1px solid var(--line);\n  background: var(--surface);\n  color: var(--muted);\n  cursor: pointer;\n  outline: none;\n}\n\n.v4-topic-select:hover {\n  border-color: var(--line-strong);\n  color: var(--ink);\n}\n\n.v4-nav-tabs {\n  display: flex;\n  align-items: center;\n  gap: 18px;\n  padding: 0 20px;\n}\n\n.v4-nav-tab {\n  position: relative;\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  padding: 7px 2px 9px;\n  cursor: pointer;\n  transition: color 0.15s ease;\n}\n\n.v4-nav-tab:hover {\n  color: var(--ink);\n}\n\n.v4-nav-tab.is-active {\n  color: var(--ink);\n  font-weight: 600;\n}\n\n.v4-nav-tab.is-active::after {\n  content: '';\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  height: 2px;\n  border-radius: 2px 2px 0 0;\n  background: var(--accent);\n}\n\n.v4-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  margin-left: 5px;\n  padding: 0 6px;\n  height: 16px;\n  border-radius: 9999px;\n  background: var(--soft);\n  color: var(--muted);\n  font-size: 11px;\n  font-weight: 500;\n}\n\n/* Top-right floating corner actions & dropdown popover */\n.v4-top-corner-wrap {\n  position: absolute;\n  top: 10px;\n  right: 16px;\n  z-index: 25;\n}\n\n.v4-top-corner-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.v4-corner-popover {\n  position: absolute;\n  top: calc(100% + 8px);\n  right: 0;\n  width: min(372px, calc(100vw - 32px));\n  max-height: min(520px, calc(100vh - 88px));\n  border-radius: 16px;\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line-strong));\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n  animation: v4-card-slide-down 0.18s cubic-bezier(0.16, 1, 0.3, 1);\n}\n\n/* Thread (DSH session scrollport & content width) */\n.v4-thread {\n  flex: 1 1 0;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n  padding: 0 0 16px;\n}\n\n.v4-thread-inner {\n  display: flex;\n  flex-direction: column;\n  gap: var(--dsh-chat-flow-gap, 16px);\n  width: var(--dsh-chat-content-width);\n  margin-inline: auto;\n}\n\n.v4-center {\n  align-self: center;\n}\n\n/* Top-center Sticky Hero Avatar & Name */\n.v4-hero-sticky {\n  position: sticky;\n  top: 0;\n  z-index: 10;\n  display: flex;\n  justify-content: center;\n  padding: 12px 0 18px;\n  background: linear-gradient(180deg, var(--bg) 68%, color-mix(in srgb, var(--bg) 0%, transparent) 100%);\n  pointer-events: none;\n  transition: opacity 0.18s ease;\n}\n\n.v4-hero-sticky.is-dimmed {\n  opacity: 0;\n}\n\n.v4-hero-header {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 4px;\n  pointer-events: auto;\n}\n\n.v4-hero-name-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  margin-top: 2px;\n  padding: 0 4px;\n  border: 0;\n  background: transparent;\n  color: var(--ink);\n  font: inherit;\n  cursor: pointer;\n}\n\n.v4-hero-chevron {\n  font-size: 13px;\n  color: var(--muted-2);\n  line-height: 1;\n}\n\n.v4-hero-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  font-size: 11.5px;\n  color: var(--muted-2);\n  line-height: 1.2;\n}\n\n/* Centered Time Divider */\n.v4-time-divider {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  margin: 8px 0 4px;\n  color: var(--muted-2);\n  font-size: 11.5px;\n  font-variant-numeric: tabular-nums;\n}\n\n.v4-time-divider::before,\n.v4-time-divider::after {\n  content: '';\n  flex: 1;\n  height: 0.5px;\n  background: color-mix(in srgb, var(--line) 75%, transparent);\n}\n\n.v4-hero-avatar {\n  width: 56px;\n  height: 56px;\n  border-radius: 50%;\n  background: var(--surface);\n  border: 1.5px solid var(--line-strong);\n  color: var(--ink);\n  display: grid;\n  place-items: center;\n  overflow: hidden;\n  padding: 0;\n  box-shadow: var(--shadow-card);\n  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;\n}\n\n.v4-hero-avatar.is-clickable {\n  cursor: pointer;\n}\n\n.v4-hero-avatar.is-clickable:hover {\n  transform: scale(1.05);\n}\n\n/* 5 \u79CD\u5934\u50CF\u6846\u6837\u5F0F */\n.is-frame-default {\n  border: 1.5px solid var(--line-strong);\n}\n\n.is-frame-ring {\n  border: 2px solid var(--accent);\n  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px color-mix(in srgb, var(--accent) 45%, transparent);\n}\n\n.is-frame-glow {\n  border: 1.5px solid #60a5fa;\n  box-shadow: 0 0 16px rgba(59, 130, 246, 0.45), inset 0 0 8px rgba(59, 130, 246, 0.18);\n}\n\n.is-frame-gradient {\n  border: 2.5px solid transparent;\n  background:\n    linear-gradient(var(--surface), var(--surface)) padding-box,\n    linear-gradient(135deg, #3b82f6, #a855f7, #ec4899) border-box;\n}\n\n.is-frame-dashed {\n  border: 2px dashed var(--accent);\n}\n\n@keyframes v4-fade-in {\n  from { opacity: 0; }\n  to { opacity: 1; }\n}\n\n@keyframes v4-card-slide-down {\n  from {\n    opacity: 0;\n    transform: translateY(-18px) scale(0.97);\n  }\n  to {\n    opacity: 1;\n    transform: translateY(0) scale(1);\n  }\n}\n\n.v4-profile-backdrop {\n  position: absolute;\n  inset: 0;\n  z-index: 50;\n  background: rgba(0, 0, 0, 0.45);\n  backdrop-filter: blur(3px);\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  padding: 28px 16px 24px;\n  overflow-y: auto;\n  animation: v4-fade-in 0.16s ease;\n}\n\n.v4-profile-floating-card {\n  width: min(376px, 100%);\n  padding: 20px 18px 16px;\n  border-radius: 18px;\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line-strong));\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;\n  animation: v4-card-slide-down 0.24s cubic-bezier(0.16, 1, 0.3, 1);\n}\n\n.v4-profile-sheet {\n  width: 100%;\n  margin-top: 14px;\n  padding-top: 14px;\n  border-top: 0.5px solid var(--line);\n}\n\n.v4-profile-form {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.v4-field-label {\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--muted);\n}\n\n.v4-profile-input {\n  border-radius: 10px !important;\n  padding: 8px 10px !important;\n  font-size: 13.5px !important;\n  transition: border-color 0.15s ease;\n}\n\n.v4-profile-input:focus {\n  border-color: var(--accent) !important;\n  outline: none;\n}\n\n.v4-option-grid {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.v4-option-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 6px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--surface);\n  color: var(--ink);\n  font: inherit;\n  font-size: 12.5px;\n  cursor: pointer;\n  transition: border-color 0.15s ease, background 0.15s ease;\n}\n\n.v4-option-chip:hover {\n  background: var(--soft);\n}\n\n.v4-option-chip.is-selected {\n  border-color: var(--accent);\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-weight: 500;\n}\n\n.v4-mini-avatar {\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  background: var(--surface);\n  display: inline-block;\n  flex: none;\n}\n\n.v4-profile-error {\n  color: var(--dsw-alias-state-error-primary, #ef4444);\n  font-size: 12.5px;\n}\n\n.v4-profile-actions {\n  display: flex;\n  justify-content: flex-end;\n  gap: 8px;\n  padding-top: 4px;\n}\n\n.v4-hero-avatar img {\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n  display: block;\n}\n\n.v4-hero-avatar-text {\n  font-size: 22px;\n  line-height: 1;\n}\n\n.v4-hero-name {\n  font-size: 14px;\n  font-weight: 600;\n  color: var(--ink);\n  letter-spacing: -0.01em;\n}\n\n.v4-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 64px 16px 32px;\n  gap: 8px;\n  color: var(--muted);\n}\n\n.v4-empty-glyph {\n  width: 40px;\n  height: 40px;\n  border-radius: 12px;\n  background: var(--soft);\n  color: var(--ink);\n  display: grid;\n  place-items: center;\n  margin-bottom: 4px;\n}\n\n.v4-empty-title {\n  font-size: 15px;\n  font-weight: 600;\n  color: var(--ink);\n}\n\n/* Messages */\n.v4-msg-row {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.v4-msg-row.is-user {\n  align-items: flex-end;\n}\n\n.v4-msg-row.is-assistant,\n.v4-msg-row.is-scheduled,\n.v4-msg-row.is-email,\n.v4-msg-row.is-system {\n  align-items: flex-start;\n}\n\n.v4-msg-col {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  max-width: 100%;\n  min-width: 0;\n}\n\n.v4-msg-row.is-user .v4-msg-col {\n  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%);\n  align-items: flex-end;\n  gap: 8px;\n}\n\n.v4-msg-row.is-assistant .v4-msg-col {\n  width: 100%;\n  gap: var(--dsh-assistant-block-gap, 12px);\n}\n\n.v4-topic-tag {\n  border: 1px solid var(--line);\n  background: var(--soft);\n  color: var(--muted);\n  font: inherit;\n  font-size: 11px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  cursor: pointer;\n  align-self: flex-start;\n}\n\n.v4-msg-row.is-user .v4-topic-tag {\n  align-self: flex-end;\n}\n\n.v4-msg {\n  line-height: 1.65;\n  overflow-wrap: anywhere;\n  max-width: 100%;\n  box-sizing: border-box;\n}\n\n.v4-msg.is-user {\n  padding: 10px 16px;\n  border-radius: var(--dsw-radius-xl, 18px);\n  background: var(--user-bg);\n  color: var(--user-ink);\n  border: 0.5px solid var(--dsw-alias-border-l4, transparent);\n  white-space: pre-wrap;\n}\n\n.v4-step-inline-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.v4-step-inline-row,\n.v4-step-inline-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 2px 0;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  font: inherit;\n  font-size: 13px;\n  cursor: pointer;\n  align-self: flex-start;\n  transition: color 0.12s ease;\n}\n\n.v4-step-inline-toggle:hover {\n  color: var(--ink);\n}\n\n.v4-step-inline-state {\n  font-size: 12px;\n  color: var(--muted-2);\n}\n\n.v4-step-inline-state.is-error {\n  color: var(--dsw-alias-state-error-primary, #ef4444);\n}\n\n.v4-step-chevron {\n  font-size: 11px;\n  opacity: 0.7;\n}\n\n.v4-turn-stopped {\n  display: flex;\n  align-items: center;\n  padding: 8px 0 4px;\n  border-bottom: 0.5px solid var(--line);\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  font-size: 13px;\n}\n\n.v4-images.is-user-row {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 8px;\n  max-width: 100%;\n}\n\n.v4-turn-error {\n  display: grid;\n  grid-template-columns: 10px minmax(0, 1fr);\n  align-items: start;\n  gap: 8px;\n  padding: 2px 0;\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  line-height: 20px;\n}\n\n.v4-turn-error-dot {\n  width: 6px;\n  height: 6px;\n  margin-top: 7px;\n  border-radius: 50%;\n  background: var(--dsw-alias-state-error-primary, #ef4444);\n}\n\n.v4-turn-error-copy {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n\n.v4-turn-error-title {\n  color: var(--dsw-alias-state-error-primary, #ef4444);\n  font-weight: 600;\n  margin-right: 6px;\n}\n\n.v4-turn-error-msg {\n  color: var(--dsw-alias-label-secondary, var(--muted));\n}\n\n.v4-msg.is-assistant {\n  padding: 14px 18px;\n  border-radius: var(--dsw-radius-xl, 16px);\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  border: 0.5px solid var(--dsw-alias-border-l4, var(--line));\n  color: var(--ink);\n  width: 100%;\n}\n\n.v4-msg.is-scheduled,\n.v4-msg.is-email,\n.v4-msg.is-system {\n  padding: 10px 14px;\n  border-radius: 10px;\n  background: var(--soft);\n  border: 1px solid var(--line);\n  border-left: 3px solid #eab308;\n  white-space: pre-wrap;\n}\n\n.v4-msg.is-email {\n  border-left-color: var(--accent);\n}\n\n.v4-role-badge {\n  display: inline-block;\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--muted);\n  margin-bottom: 4px;\n}\n\n.v4-msg pre {\n  max-width: 100%;\n  overflow-x: auto;\n}\n\n.v4-images {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n  margin-bottom: 6px;\n}\n\n.v4-images img {\n  max-width: 240px;\n  max-height: 200px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  object-fit: cover;\n}\n\n.v4-plain,\n.v4-md-fallback {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.v4-quote {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  border: 0;\n  border-left: 2.5px solid var(--accent);\n  background: var(--soft);\n  color: var(--muted);\n  text-align: left;\n  padding: 4px 10px;\n  border-radius: 0 8px 8px 0;\n  margin-bottom: 8px;\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n  max-width: 100%;\n}\n\n.v4-quote:hover {\n  color: var(--ink);\n}\n\n/* Inline Run Activity Row (DSH session style) */\n.v4-activity {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin-bottom: 4px;\n}\n\n.v4-activity-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 12.5px;\n  padding: 2px 0;\n  cursor: pointer;\n  align-self: flex-start;\n}\n\n.v4-activity-toggle:hover {\n  color: var(--ink);\n}\n\n.v4-activity-list {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 10px;\n  border-left: 2px solid var(--line);\n  margin-left: 5px;\n  font-size: 12px;\n  color: var(--muted);\n}\n\n.v4-activity-item {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n/* Message Footer Actions (DSH _1KfHza_actions) */\n.v4-msg-meta {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  height: calc(28px + var(--dsh-content-font-delta, 0px));\n  font-size: 11.5px;\n  color: var(--dsw-alias-label-tertiary, var(--muted-2));\n  opacity: 0;\n  transition: opacity 80ms ease;\n  padding: 0 2px;\n}\n\n.v4-msg-meta.is-assistant {\n  margin-top: 4px;\n  margin-left: -6px;\n}\n\n.v4-msg-row:hover .v4-msg-meta,\n.v4-msg-row:focus-within .v4-msg-meta {\n  opacity: 1;\n}\n\n.v4-meta-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 11.5px;\n  padding: 2px 5px;\n  border-radius: 5px;\n  cursor: pointer;\n}\n\n.v4-meta-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-expand-btn {\n  margin-top: 8px;\n  border: 1px solid var(--line);\n  background: var(--soft);\n  color: var(--ink);\n  font: inherit;\n  font-size: 12px;\n  padding: 4px 12px;\n  border-radius: 9999px;\n  cursor: pointer;\n}\n\n.v4-expand-btn:hover {\n  background: var(--soft-hover);\n}\n\n/* Streaming indicator (DSH session style) */\n.v4-stream-wrap {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.v4-thinking-line {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  font-size: 12.5px;\n  color: var(--accent);\n  font-weight: 500;\n}\n\n.v4-pulse {\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  background: var(--accent);\n  animation: v4-pulse 1.4s ease-in-out infinite;\n}\n\n@keyframes v4-pulse {\n  0%, 100% { opacity: 1; transform: scale(1); }\n  50% { opacity: 0.4; transform: scale(0.8); }\n}\n\n/* Floating Composer (DSH composerSeat & composerStack style) */\n.v4-composer-wrap {\n  position: relative;\n  flex: none;\n  width: var(--dsh-chat-content-width);\n  margin: 0 auto 16px;\n  display: flex;\n  flex-direction: column;\n  gap: var(--dsh-composer-stack-gap, 6px);\n  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 0%, transparent) 0px, var(--bg) 28px);\n}\n\n.v4-composer-popover {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  left: 0;\n  min-width: 240px;\n  max-width: 340px;\n  padding: 6px;\n  border-radius: var(--dsw-radius-lg, 12px);\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line-strong));\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  box-shadow: var(--shadow-card);\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  z-index: 20;\n}\n\n.v4-popover-item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 7px 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm, 6px);\n  background: transparent;\n  color: var(--ink);\n  font: inherit;\n  font-size: 13px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.v4-popover-item:hover {\n  background: var(--soft);\n}\n\n.v4-popover-cmd {\n  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n  font-size: 12px;\n  color: var(--accent);\n  font-weight: 600;\n}\n\n.v4-popover-label {\n  font-weight: 500;\n}\n\n.v4-popover-desc {\n  margin-left: auto;\n  font-size: 11.5px;\n  color: var(--muted-2);\n}\n\n.v4-composer.is-dragging {\n  border-color: var(--accent);\n}\n\n.v4-drop-hint {\n  padding: 8px 12px;\n  border-radius: var(--dsw-radius-md, 8px);\n  border: 1px dashed var(--accent);\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-size: 12.5px;\n  text-align: center;\n}\n\n.v4-tool-btn.is-active {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-composer {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 12px 14px 10px;\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line-strong));\n  border-radius: var(--dsw-radius-2xl, 20px);\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  box-shadow: var(--shadow-card);\n  box-sizing: border-box;\n  transition: border-color 0.15s ease;\n}\n\n.v4-composer:focus-within {\n  border-color: var(--dsw-alias-border-l2, var(--line-strong));\n}\n\n.v4-reply-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 8px;\n  padding: 6px 10px;\n  border-radius: 10px;\n  background: var(--soft);\n  font-size: 12px;\n  min-width: 0;\n}\n\n.v4-reply-text {\n  display: flex;\n  gap: 6px;\n  flex: 1 1 160px;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n}\n\n.v4-reply-text span {\n  display: block;\n  flex: 1;\n  min-width: 0;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: var(--muted);\n}\n\n.v4-attach-strip {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.v4-attach-thumb {\n  position: relative;\n  width: 56px;\n  height: 56px;\n  border-radius: 10px;\n  overflow: hidden;\n  border: 1px solid var(--line);\n}\n\n.v4-attach-thumb img {\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n\n.v4-attach-rm {\n  position: absolute;\n  top: 2px;\n  right: 2px;\n  width: 18px;\n  height: 18px;\n  border: 0;\n  border-radius: 50%;\n  background: rgba(0, 0, 0, 0.65);\n  color: #fff;\n  font-size: 12px;\n  line-height: 1;\n  cursor: pointer;\n  display: grid;\n  place-items: center;\n}\n\n.v4-input {\n  width: 100%;\n  min-width: 0;\n  border: 0;\n  outline: none;\n  resize: none;\n  background: transparent;\n  color: var(--ink);\n  font: inherit;\n  font-size: 14px;\n  line-height: 1.55;\n  min-height: 40px;\n  max-height: var(--dsh-composer-text-max-height, 336px);\n  padding: 2px 4px;\n  box-sizing: border-box;\n}\n\n.v4-input::placeholder {\n  color: var(--muted-2);\n}\n\n.v4-composer-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.v4-toolbar-left,\n.v4-toolbar-right {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.v4-tool-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: 1px solid var(--line);\n  border-radius: 50%;\n  background: transparent;\n  color: var(--muted);\n  cursor: pointer;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-tool-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-reply-topic {\n  font: inherit;\n  font-size: 12px;\n  border: 1px solid var(--line);\n  border-radius: 9999px;\n  padding: 3px 10px;\n  background: var(--soft);\n  color: var(--muted);\n  cursor: pointer;\n  outline: none;\n}\n\n.v4-reply-topic:hover {\n  color: var(--ink);\n}\n\n.v4-circle-send {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 32px;\n  height: 32px;\n  border: 0;\n  border-radius: 50%;\n  background: var(--accent);\n  color: var(--accent-ink);\n  cursor: pointer;\n  transition: opacity 0.15s ease, transform 0.1s ease;\n}\n\n.v4-circle-send:disabled {\n  opacity: 0.35;\n  cursor: default;\n}\n\n.v4-circle-send:not(:disabled):active {\n  transform: scale(0.95);\n}\n\n.v4-circle-stop {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 32px;\n  height: 32px;\n  border: 0;\n  border-radius: 50%;\n  background: var(--accent);\n  color: var(--accent-ink);\n  cursor: pointer;\n}\n\n.v4-telemetry {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  flex-wrap: wrap;\n  gap: 12px;\n  font-size: 11.5px;\n  color: var(--muted-2);\n  padding: 0 4px;\n}\n\n/* Shared Buttons */\n.v4-primary-btn {\n  border: 0;\n  border-radius: 9999px;\n  padding: 6px 14px;\n  background: var(--accent);\n  color: var(--accent-ink);\n  font: inherit;\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.v4-primary-btn:disabled {\n  opacity: 0.35;\n  cursor: default;\n}\n\n.v4-ghost-btn {\n  border: 1px solid var(--line);\n  border-radius: 9999px;\n  padding: 4px 11px;\n  background: transparent;\n  color: var(--ink);\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.v4-ghost-btn:hover {\n  background: var(--soft);\n}\n\n.v4-icon-btn {\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font-size: 18px;\n  line-height: 1;\n  cursor: pointer;\n  padding: 4px 6px;\n  border-radius: 6px;\n}\n\n.v4-icon-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n/* Right Sidebar (imitating DSH host right-sidebar slot) */\n@keyframes v4-rs-in {\n  from {\n    opacity: 0;\n    transform: translateX(12px);\n  }\n  to {\n    opacity: 1;\n    transform: translateX(0);\n  }\n}\n\n.v4-right-sidebar {\n  position: relative;\n  width: clamp(320px, 34vw, 420px);\n  min-width: 280px;\n  max-width: 560px;\n  border-left: 0.5px solid var(--dsw-alias-border-l4, var(--line));\n  background: var(--dsw-alias-bg-base, var(--bg));\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  flex: none;\n  animation: v4-rs-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);\n}\n\n.v4-rs-divider {\n  position: absolute;\n  top: 0;\n  bottom: 0;\n  left: -3px;\n  width: 6px;\n  cursor: col-resize;\n  z-index: 10;\n}\n\n.v4-rs-divider::after {\n  content: '';\n  position: absolute;\n  top: 0;\n  bottom: 0;\n  left: 2px;\n  width: 2px;\n  background: transparent;\n  transition: background 0.15s ease;\n}\n\n.v4-rs-divider:hover::after,\n.v4-rs-divider:active::after {\n  background: var(--dsw-alias-state-business-primary, var(--accent));\n}\n\n.v4-rs-tabstrip {\n  flex: none;\n  height: 40px;\n  padding: 0 8px 0 10px;\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  border-bottom: 1px solid var(--dsw-alias-border-l4, var(--line));\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n}\n\n.v4-rs-tab {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  height: 28px;\n  padding: 0 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm, 6px);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  font: inherit;\n  font-size: 12.5px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-rs-tab:hover {\n  background: var(--soft);\n  color: var(--dsw-alias-label-primary, var(--ink));\n}\n\n.v4-rs-tab.is-active {\n  background: var(--soft);\n  color: var(--dsw-alias-state-business-primary, var(--accent));\n  font-weight: 600;\n}\n\n.v4-rs-tab-label {\n  max-width: 88px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.v4-rs-spacer {\n  flex: 1;\n}\n\n.v4-rs-icon-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm, 6px);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  cursor: pointer;\n  flex: none;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-rs-icon-btn:hover {\n  background: var(--soft);\n  color: var(--dsw-alias-label-primary, var(--ink));\n}\n\n.v4-rs-body,\n.v4-rs-pane {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n}\n\n.v4-rs-subhead {\n  flex: none;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 8px 14px;\n  border-bottom: 1px solid var(--dsw-alias-border-l4, var(--line));\n}\n\n.v4-rs-subtitle {\n  margin-right: auto;\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n}\n\n.v4-drawer-head,\n.v4-modal-head {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 12px 16px;\n  border-bottom: 1px solid var(--line);\n  background: var(--surface);\n}\n\n.v4-drawer-head strong,\n.v4-modal-head strong {\n  margin-right: auto;\n  font-size: 13.5px;\n  font-weight: 600;\n}\n\n.v4-drawer-icon-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: 0;\n  border-radius: 8px;\n  background: transparent;\n  color: var(--muted);\n  cursor: pointer;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-drawer-icon-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-drawer-back {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  border: 1px solid var(--line);\n  border-radius: 8px;\n  padding: 4px 10px;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.v4-drawer-back:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-run-list,\n.v4-run-detail {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  padding: 14px 14px 56px;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.v4-drawer-card {\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line));\n  border-radius: var(--dsw-radius-xl, 14px);\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  padding: 12px 14px;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.v4-drawer-card-label {\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--muted);\n}\n\n.v4-drawer-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 40px 20px;\n  gap: 6px;\n  border: 1px dashed var(--line);\n  border-radius: 12px;\n  background: var(--surface);\n  color: var(--muted);\n}\n\n.v4-drawer-empty-icon {\n  width: 34px;\n  height: 34px;\n  border-radius: 10px;\n  background: var(--soft);\n  color: var(--muted);\n  display: grid;\n  place-items: center;\n  margin-bottom: 4px;\n}\n\n.v4-drawer-empty-title {\n  font-size: 13.5px;\n  font-weight: 600;\n  color: var(--ink);\n}\n\n.v4-run-card {\n  text-align: left;\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line));\n  border-radius: var(--dsw-radius-xl, 14px);\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  color: inherit;\n  padding: 11px 13px;\n  cursor: pointer;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  font: inherit;\n  transition: border-color 0.15s ease, background 0.15s ease;\n}\n\n.v4-run-card:hover {\n  border-color: var(--line-strong);\n  background: var(--soft);\n}\n\n.v4-run-card-top,\n.v4-run-meta {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12px;\n  color: var(--muted);\n}\n\n.v4-run-card-top time,\n.v4-run-meta time {\n  margin-left: auto;\n  font-size: 11.5px;\n  color: var(--muted-2);\n}\n\n.v4-run-card-title {\n  font-weight: 600;\n  font-size: 13px;\n  line-height: 1.4;\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n\n.v4-run-card-sub {\n  font-size: 12px;\n  color: var(--muted);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.v4-run-card-foot {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  font-size: 11.5px;\n  color: var(--muted-2);\n}\n\n.v4-run-sec h4 {\n  margin: 0 0 6px;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--muted);\n}\n\n.v4-run-reply {\n  padding: 10px 12px;\n  border-radius: 10px;\n  background: var(--bg);\n  border: 1px solid var(--line);\n  max-height: 55vh;\n  overflow: auto;\n}\n\n.v4-step-list {\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.v4-step-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12.5px;\n  padding: 6px 8px;\n  border-radius: 8px;\n  background: var(--bg);\n  border: 1px solid var(--line);\n}\n\n.v4-badge {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  font-size: 11px;\n  font-weight: 600;\n  background: var(--soft);\n  color: var(--muted);\n}\n\n.v4-badge-dot {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n\n.v4-badge.is-completed {\n  color: #16a34a;\n  background: color-mix(in oklab, #16a34a 12%, transparent);\n}\n\n.v4-badge.is-error,\n.v4-badge.is-interrupted {\n  color: #ef4444;\n  background: color-mix(in oklab, #ef4444 12%, transparent);\n}\n\n.v4-badge.is-running {\n  color: var(--accent);\n  background: var(--accent-soft);\n}\n\n/* Modal */\n.v4-scrim {\n  position: fixed;\n  inset: 0;\n  background: rgba(0, 0, 0, 0.38);\n  display: grid;\n  place-items: center;\n  z-index: 50;\n}\n\n.v4-modal {\n  width: min(480px, calc(100% - 24px));\n  max-height: 85vh;\n  background: var(--surface);\n  border: 1px solid var(--line);\n  border-radius: 16px;\n  box-shadow: var(--shadow-card);\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n}\n\n.v4-tabs {\n  display: flex;\n  gap: 6px;\n  padding: 10px 16px;\n  border-bottom: 1px solid var(--line);\n}\n\n.v4-tab {\n  border: 0;\n  border-radius: 9999px;\n  padding: 5px 12px;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 12.5px;\n  cursor: pointer;\n}\n\n.v4-tab.is-on {\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-weight: 600;\n}\n\n.v4-modal-body {\n  padding: 16px;\n  overflow-y: auto;\n}\n\n.v4-form-stack {\n  display: grid;\n  gap: 10px;\n}\n\n.v4-form-stack input,\n.v4-form-stack textarea {\n  width: 100%;\n  box-sizing: border-box;\n  font: inherit;\n  padding: 8px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--bg);\n  color: inherit;\n  outline: none;\n}\n\n.v4-form-stack input:focus,\n.v4-form-stack textarea:focus {\n  border-color: var(--accent);\n}\n\n.v4-inline-row {\n  display: flex;\n  gap: 8px;\n}\n\n.v4-list-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 10px;\n  border: 1px solid var(--line);\n  border-radius: 10px;\n  font-size: 13px;\n}\n\n.v4-muted {\n  color: var(--muted);\n  font-size: 12.5px;\n}\n\n.v4-error {\n  color: #ef4444;\n  font-size: 13px;\n}\n\n/* Error Banner */\n.v4-err-wrap {\n  padding: 8px 20px 0;\n}\n\n.v4-err-card {\n  display: grid;\n  gap: 6px;\n  padding: 10px 12px;\n  border-radius: 12px;\n  border: 1px solid color-mix(in oklab, #ef4444 38%, transparent);\n  background: color-mix(in oklab, #ef4444 8%, var(--surface));\n  font-size: 13px;\n}\n\n.v4-err-card.is-compact {\n  padding: 8px 10px;\n  font-size: 12px;\n}\n\n.v4-err-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.v4-err-layer {\n  font-size: 11px;\n  font-weight: 700;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  background: #ef4444;\n  color: #fff;\n}\n\n.v4-err-layer.is-bridge { background: #d97706; }\n.v4-err-layer.is-llm { background: #7c3aed; }\n.v4-err-layer.is-db { background: #dc2626; }\n.v4-err-layer.is-client { background: #475569; }\n.v4-err-layer.is-mailbox,\n.v4-err-layer.is-browser { background: #0284c7; }\n\n.v4-err-code,\n.v4-err-reqid {\n  font-size: 11px;\n  color: var(--muted);\n  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;\n}\n\n.v4-err-spacer {\n  flex: 1;\n}\n\n.v4-err-action {\n  border: 1px solid var(--line);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 11px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  cursor: pointer;\n}\n\n.v4-err-action:hover {\n  background: var(--soft);\n}\n\n.v4-err-close {\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font-size: 16px;\n  line-height: 1;\n  padding: 0 4px;\n  cursor: pointer;\n  opacity: 0.7;\n}\n\n.v4-err-msg {\n  font-weight: 500;\n  overflow-wrap: anywhere;\n}\n\n.v4-err-hint {\n  font-size: 12px;\n  color: var(--muted);\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.v4-err-details {\n  margin: 2px 0 0;\n  padding: 8px 10px;\n  border-radius: 8px;\n  background: var(--bg);\n  border: 1px solid var(--line);\n  font-size: 11px;\n  line-height: 1.45;\n  max-height: 180px;\n  overflow: auto;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n";
+var styles_default = ".v4-shell {\n  --bg: var(--dsw-alias-bg-base, light-dark(#ffffff, #111114));\n  --surface: var(--dsw-alias-bg-layer-1, light-dark(#ffffff, #18181c));\n  --soft: var(--dsw-alias-interactive-bg-hover, light-dark(#f4f6f9, #222228));\n  --soft-hover: var(--dsw-alias-interactive-bg-active, light-dark(#ebeef4, #2a2a32));\n  --line: var(--dsw-alias-border-l4, light-dark(#e5e7eb, #2c2c35));\n  --line-strong: var(--dsw-alias-border-l3, light-dark(#d1d5db, #3b3b46));\n  --ink: var(--dsw-alias-label-primary, light-dark(#111827, #f3f4f6));\n  --muted: var(--dsw-alias-label-secondary, light-dark(#6b7280, #9ca3af));\n  --muted-2: var(--dsw-alias-label-tertiary, light-dark(#9ca3af, #6b7280));\n  --accent: var(--dsw-alias-state-business-primary, light-dark(#2563eb, #3b82f6));\n  --accent-ink: #ffffff;\n  --accent-soft: light-dark(#eef4ff, #1e2b42);\n  --accent-line: light-dark(#dbeafe, #2d3f5e);\n  --user-bg: var(--dsw-alias-bg-user-bubble, light-dark(#eef2f7, #27272c));\n  --user-ink: var(--dsw-alias-label-primary, light-dark(#111827, #f3f4f6));\n  --cta: light-dark(#18181b, #f4f4f6);\n  --cta-ink: light-dark(#ffffff, #111114);\n  --shadow-card: light-dark(0 2px 12px rgba(15, 23, 42, 0.05), 0 4px 16px rgba(0, 0, 0, 0.35));\n  --dsh-chat-content-width: min(calc(100% - 32px), 780px);\n  display: flex;\n  height: 100%;\n  min-height: 0;\n  overflow: hidden;\n  background: var(--bg);\n  color: var(--ink);\n  font-size: 14px;\n  line-height: 1.5;\n}\n\n.v4-main {\n  position: relative;\n  flex: 1;\n  min-width: 0;\n  min-height: 0;\n  height: 100%;\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n  background: var(--bg);\n}\n\n/* Header & Session Tabs */\n.v4-header-wrap {\n  background: var(--surface);\n  border-bottom: 1px solid var(--line);\n}\n\n.v4-head {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  min-height: 40px;\n  padding: 6px 16px;\n}\n\n.v4-head-icon-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm, 6px);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  cursor: pointer;\n  flex: none;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-head-icon-btn:hover,\n.v4-head-icon-btn.is-active {\n  background: var(--soft);\n  color: var(--dsw-alias-label-primary, var(--ink));\n}\n\n.v4-brand {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  min-width: 0;\n}\n\n.v4-title {\n  font-size: 15px;\n  font-weight: 600;\n  letter-spacing: -0.01em;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.v4-status-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  background: var(--soft);\n  color: var(--muted);\n  font-size: 11.5px;\n  font-weight: 500;\n}\n\n.v4-dot {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: var(--muted-2);\n}\n\n.v4-dot.is-live {\n  background: #22c55e;\n}\n\n.v4-filter-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  background: var(--accent-soft);\n  color: var(--accent);\n  border: 1px solid var(--accent-line);\n  font-size: 11.5px;\n  font-weight: 500;\n  cursor: pointer;\n}\n\n.v4-head-spacer {\n  flex: 1;\n}\n\n.v4-head-actions {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.v4-topic-select {\n  font: inherit;\n  font-size: 12px;\n  padding: 4px 10px;\n  border-radius: 8px;\n  border: 1px solid var(--line);\n  background: var(--surface);\n  color: var(--muted);\n  cursor: pointer;\n  outline: none;\n}\n\n.v4-topic-select:hover {\n  border-color: var(--line-strong);\n  color: var(--ink);\n}\n\n.v4-nav-tabs {\n  display: flex;\n  align-items: center;\n  gap: 18px;\n  padding: 0 20px;\n}\n\n.v4-nav-tab {\n  position: relative;\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 13px;\n  font-weight: 500;\n  padding: 7px 2px 9px;\n  cursor: pointer;\n  transition: color 0.15s ease;\n}\n\n.v4-nav-tab:hover {\n  color: var(--ink);\n}\n\n.v4-nav-tab.is-active {\n  color: var(--ink);\n  font-weight: 600;\n}\n\n.v4-nav-tab.is-active::after {\n  content: '';\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  height: 2px;\n  border-radius: 2px 2px 0 0;\n  background: var(--accent);\n}\n\n.v4-tab-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  margin-left: 5px;\n  padding: 0 6px;\n  height: 16px;\n  border-radius: 9999px;\n  background: var(--soft);\n  color: var(--muted);\n  font-size: 11px;\n  font-weight: 500;\n}\n\n/* Top-right floating corner actions & dropdown popover */\n.v4-top-corner-wrap {\n  position: absolute;\n  top: 10px;\n  right: 16px;\n  z-index: 25;\n}\n\n.v4-top-corner-actions {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n}\n\n.v4-corner-popover {\n  position: absolute;\n  top: calc(100% + 8px);\n  right: 0;\n  width: min(372px, calc(100vw - 32px));\n  max-height: min(520px, calc(100vh - 88px));\n  border-radius: 16px;\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line-strong));\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n  animation: v4-card-slide-down 0.18s cubic-bezier(0.16, 1, 0.3, 1);\n}\n\n/* Thread (DSH session scrollport & content width) */\n.v4-thread {\n  flex: 1 1 0;\n  min-height: 0;\n  overflow-y: auto;\n  scrollbar-gutter: stable;\n  padding: 0 0 16px;\n}\n\n.v4-thread-inner {\n  display: flex;\n  flex-direction: column;\n  gap: var(--dsh-chat-flow-gap, 16px);\n  width: var(--dsh-chat-content-width);\n  margin-inline: auto;\n}\n\n.v4-center {\n  align-self: center;\n}\n\n/* Top-center Sticky Hero Avatar & Name */\n.v4-hero-sticky {\n  position: sticky;\n  top: 0;\n  z-index: 10;\n  display: flex;\n  justify-content: center;\n  padding: 12px 0 18px;\n  background: linear-gradient(180deg, var(--bg) 68%, color-mix(in srgb, var(--bg) 0%, transparent) 100%);\n  pointer-events: none;\n  transition: opacity 0.18s ease;\n}\n\n.v4-hero-sticky.is-dimmed {\n  opacity: 0;\n}\n\n.v4-hero-header {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  gap: 4px;\n  pointer-events: auto;\n}\n\n.v4-hero-name-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  margin-top: 2px;\n  padding: 0 4px;\n  border: 0;\n  background: transparent;\n  color: var(--ink);\n  font: inherit;\n  cursor: pointer;\n}\n\n.v4-hero-chevron {\n  font-size: 13px;\n  color: var(--muted-2);\n  line-height: 1;\n}\n\n.v4-hero-status {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  font-size: 11.5px;\n  color: var(--muted-2);\n  line-height: 1.2;\n}\n\n/* Centered Time Divider */\n.v4-time-divider {\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  margin: 8px 0 4px;\n  color: var(--muted-2);\n  font-size: 11.5px;\n  font-variant-numeric: tabular-nums;\n}\n\n.v4-time-divider::before,\n.v4-time-divider::after {\n  content: '';\n  flex: 1;\n  height: 0.5px;\n  background: color-mix(in srgb, var(--line) 75%, transparent);\n}\n\n.v4-hero-avatar {\n  width: 56px;\n  height: 56px;\n  border-radius: 50%;\n  background: var(--surface);\n  border: 1.5px solid var(--line-strong);\n  color: var(--ink);\n  display: grid;\n  place-items: center;\n  overflow: hidden;\n  padding: 0;\n  box-shadow: var(--shadow-card);\n  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;\n}\n\n.v4-hero-avatar.is-clickable {\n  cursor: pointer;\n}\n\n.v4-hero-avatar.is-clickable:hover {\n  transform: scale(1.05);\n}\n\n/* 5 \u79CD\u5934\u50CF\u6846\u6837\u5F0F */\n.is-frame-default {\n  border: 1.5px solid var(--line-strong);\n}\n\n.is-frame-ring {\n  border: 2px solid var(--accent);\n  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px color-mix(in srgb, var(--accent) 45%, transparent);\n}\n\n.is-frame-glow {\n  border: 1.5px solid #60a5fa;\n  box-shadow: 0 0 16px rgba(59, 130, 246, 0.45), inset 0 0 8px rgba(59, 130, 246, 0.18);\n}\n\n.is-frame-gradient {\n  border: 2.5px solid transparent;\n  background:\n    linear-gradient(var(--surface), var(--surface)) padding-box,\n    linear-gradient(135deg, #3b82f6, #a855f7, #ec4899) border-box;\n}\n\n.is-frame-dashed {\n  border: 2px dashed var(--accent);\n}\n\n@keyframes v4-fade-in {\n  from { opacity: 0; }\n  to { opacity: 1; }\n}\n\n@keyframes v4-card-slide-down {\n  from {\n    opacity: 0;\n    transform: translateY(-18px) scale(0.97);\n  }\n  to {\n    opacity: 1;\n    transform: translateY(0) scale(1);\n  }\n}\n\n.v4-profile-backdrop {\n  position: absolute;\n  inset: 0;\n  z-index: 50;\n  background: rgba(0, 0, 0, 0.45);\n  backdrop-filter: blur(3px);\n  display: flex;\n  justify-content: center;\n  align-items: flex-start;\n  padding: 28px 16px 24px;\n  overflow-y: auto;\n  animation: v4-fade-in 0.16s ease;\n}\n\n.v4-profile-floating-card {\n  width: min(376px, 100%);\n  padding: 20px 18px 16px;\n  border-radius: 18px;\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line-strong));\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;\n  animation: v4-card-slide-down 0.24s cubic-bezier(0.16, 1, 0.3, 1);\n}\n\n.v4-profile-sheet {\n  width: 100%;\n  margin-top: 14px;\n  padding-top: 14px;\n  border-top: 0.5px solid var(--line);\n}\n\n.v4-profile-form {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n}\n\n.v4-field-label {\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--muted);\n}\n\n.v4-profile-input {\n  border-radius: 10px !important;\n  padding: 8px 10px !important;\n  font-size: 13.5px !important;\n  transition: border-color 0.15s ease;\n}\n\n.v4-profile-input:focus {\n  border-color: var(--accent) !important;\n  outline: none;\n}\n\n.v4-option-grid {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.v4-option-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 6px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--surface);\n  color: var(--ink);\n  font: inherit;\n  font-size: 12.5px;\n  cursor: pointer;\n  transition: border-color 0.15s ease, background 0.15s ease;\n}\n\n.v4-option-chip:hover {\n  background: var(--soft);\n}\n\n.v4-option-chip.is-selected {\n  border-color: var(--accent);\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-weight: 500;\n}\n\n.v4-mini-avatar {\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  background: var(--surface);\n  display: inline-block;\n  flex: none;\n}\n\n.v4-profile-error {\n  color: var(--dsw-alias-state-error-primary, #ef4444);\n  font-size: 12.5px;\n}\n\n.v4-profile-actions {\n  display: flex;\n  justify-content: flex-end;\n  gap: 8px;\n  padding-top: 4px;\n}\n\n.v4-hero-avatar img {\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n  display: block;\n}\n\n.v4-hero-avatar-text {\n  font-size: 22px;\n  line-height: 1;\n}\n\n.v4-hero-name {\n  font-size: 14px;\n  font-weight: 600;\n  color: var(--ink);\n  letter-spacing: -0.01em;\n}\n\n.v4-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 64px 16px 32px;\n  gap: 8px;\n  color: var(--muted);\n}\n\n.v4-empty-glyph {\n  width: 40px;\n  height: 40px;\n  border-radius: 12px;\n  background: var(--soft);\n  color: var(--ink);\n  display: grid;\n  place-items: center;\n  margin-bottom: 4px;\n}\n\n.v4-empty-title {\n  font-size: 15px;\n  font-weight: 600;\n  color: var(--ink);\n}\n\n/* Messages */\n.v4-msg-row {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n}\n\n.v4-msg-row.is-user {\n  align-items: flex-end;\n}\n\n.v4-msg-row.is-assistant,\n.v4-msg-row.is-scheduled,\n.v4-msg-row.is-email,\n.v4-msg-row.is-system {\n  align-items: flex-start;\n}\n\n.v4-msg-col {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  max-width: 100%;\n  min-width: 0;\n}\n\n.v4-msg-row.is-user .v4-msg-col {\n  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%);\n  align-items: flex-end;\n  gap: 8px;\n}\n\n.v4-msg-row.is-assistant .v4-msg-col {\n  width: 100%;\n  gap: var(--dsh-assistant-block-gap, 12px);\n}\n\n.v4-topic-tag {\n  border: 1px solid var(--line);\n  background: var(--soft);\n  color: var(--muted);\n  font: inherit;\n  font-size: 11px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  cursor: pointer;\n  align-self: flex-start;\n}\n\n.v4-msg-row.is-user .v4-topic-tag {\n  align-self: flex-end;\n}\n\n.v4-msg {\n  line-height: 1.65;\n  overflow-wrap: anywhere;\n  max-width: 100%;\n  box-sizing: border-box;\n}\n\n.v4-msg.is-user {\n  padding: 10px 16px;\n  border-radius: var(--dsw-radius-xl, 18px);\n  background: var(--user-bg);\n  color: var(--user-ink);\n  border: 0.5px solid var(--dsw-alias-border-l4, transparent);\n  white-space: pre-wrap;\n}\n\n.v4-step-inline-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.v4-step-inline-row,\n.v4-step-inline-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  padding: 2px 0;\n  border: 0;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  font: inherit;\n  font-size: 13px;\n  cursor: pointer;\n  align-self: flex-start;\n  transition: color 0.12s ease;\n}\n\n.v4-step-inline-toggle:hover {\n  color: var(--ink);\n}\n\n.v4-step-inline-state {\n  font-size: 12px;\n  color: var(--muted-2);\n}\n\n.v4-step-inline-state.is-error {\n  color: var(--dsw-alias-state-error-primary, #ef4444);\n}\n\n.v4-step-chevron {\n  font-size: 11px;\n  opacity: 0.7;\n}\n\n.v4-turn-stopped {\n  display: flex;\n  align-items: center;\n  padding: 8px 0 4px;\n  border-bottom: 0.5px solid var(--line);\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  font-size: 13px;\n}\n\n.v4-images.is-user-row {\n  display: flex;\n  flex-wrap: wrap;\n  justify-content: flex-end;\n  gap: 8px;\n  max-width: 100%;\n}\n\n.v4-turn-error {\n  display: grid;\n  grid-template-columns: 10px minmax(0, 1fr);\n  align-items: start;\n  gap: 8px;\n  padding: 2px 0;\n  font-size: var(--dsh-content-font-size-secondary, 13px);\n  line-height: 20px;\n}\n\n.v4-turn-error-dot {\n  width: 6px;\n  height: 6px;\n  margin-top: 7px;\n  border-radius: 50%;\n  background: var(--dsw-alias-state-error-primary, #ef4444);\n}\n\n.v4-turn-error-copy {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n\n.v4-turn-error-title {\n  color: var(--dsw-alias-state-error-primary, #ef4444);\n  font-weight: 600;\n  margin-right: 6px;\n}\n\n.v4-turn-error-msg {\n  color: var(--dsw-alias-label-secondary, var(--muted));\n}\n\n.v4-msg.is-assistant {\n  padding: 14px 18px;\n  border-radius: var(--dsw-radius-xl, 16px);\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  border: 0.5px solid var(--dsw-alias-border-l4, var(--line));\n  color: var(--ink);\n  width: 100%;\n}\n\n.v4-msg.is-scheduled,\n.v4-msg.is-email,\n.v4-msg.is-system {\n  padding: 10px 14px;\n  border-radius: 10px;\n  background: var(--soft);\n  border: 1px solid var(--line);\n  border-left: 3px solid #eab308;\n  white-space: pre-wrap;\n}\n\n.v4-msg.is-email {\n  border-left-color: var(--accent);\n}\n\n.v4-role-badge {\n  display: inline-block;\n  font-size: 11px;\n  font-weight: 600;\n  color: var(--muted);\n  margin-bottom: 4px;\n}\n\n.v4-msg pre {\n  max-width: 100%;\n  overflow-x: auto;\n}\n\n.v4-images {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n  margin-bottom: 6px;\n}\n\n.v4-images img {\n  max-width: 240px;\n  max-height: 200px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  object-fit: cover;\n}\n\n.v4-plain,\n.v4-md-fallback {\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n\n.v4-quote {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  border: 0;\n  border-left: 2.5px solid var(--accent);\n  background: var(--soft);\n  color: var(--muted);\n  text-align: left;\n  padding: 4px 10px;\n  border-radius: 0 8px 8px 0;\n  margin-bottom: 8px;\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n  max-width: 100%;\n}\n\n.v4-quote:hover {\n  color: var(--ink);\n}\n\n/* Inline Run Activity Row (DSH session style) */\n.v4-activity {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  margin-bottom: 4px;\n}\n\n.v4-activity-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 12.5px;\n  padding: 2px 0;\n  cursor: pointer;\n  align-self: flex-start;\n}\n\n.v4-activity-toggle:hover {\n  color: var(--ink);\n}\n\n.v4-activity-list {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  padding: 6px 10px;\n  border-left: 2px solid var(--line);\n  margin-left: 5px;\n  font-size: 12px;\n  color: var(--muted);\n}\n\n.v4-activity-item {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n/* Message Footer Actions (DSH _1KfHza_actions) */\n.v4-msg-meta {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  height: calc(28px + var(--dsh-content-font-delta, 0px));\n  font-size: 11.5px;\n  color: var(--dsw-alias-label-tertiary, var(--muted-2));\n  opacity: 0;\n  transition: opacity 80ms ease;\n  padding: 0 2px;\n}\n\n.v4-msg-meta.is-assistant {\n  margin-top: 4px;\n  margin-left: -6px;\n}\n\n.v4-msg-row:hover .v4-msg-meta,\n.v4-msg-row:focus-within .v4-msg-meta {\n  opacity: 1;\n}\n\n.v4-meta-btn {\n  display: inline-flex;\n  align-items: center;\n  gap: 3px;\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 11.5px;\n  padding: 2px 5px;\n  border-radius: 5px;\n  cursor: pointer;\n}\n\n.v4-meta-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-expand-btn {\n  margin-top: 8px;\n  border: 1px solid var(--line);\n  background: var(--soft);\n  color: var(--ink);\n  font: inherit;\n  font-size: 12px;\n  padding: 4px 12px;\n  border-radius: 9999px;\n  cursor: pointer;\n}\n\n.v4-expand-btn:hover {\n  background: var(--soft-hover);\n}\n\n/* Streaming indicator (DSH session style) */\n.v4-stream-wrap {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.v4-thinking-line {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  font-size: 12.5px;\n  color: var(--accent);\n  font-weight: 500;\n}\n\n.v4-pulse {\n  width: 7px;\n  height: 7px;\n  border-radius: 50%;\n  background: var(--accent);\n  animation: v4-pulse 1.4s ease-in-out infinite;\n}\n\n@keyframes v4-pulse {\n  0%, 100% { opacity: 1; transform: scale(1); }\n  50% { opacity: 0.4; transform: scale(0.8); }\n}\n\n/* Floating Composer (DSH composerSeat & composerStack style) */\n.v4-composer-wrap {\n  position: relative;\n  flex: none;\n  width: var(--dsh-chat-content-width);\n  margin: 0 auto 16px;\n  display: flex;\n  flex-direction: column;\n  gap: var(--dsh-composer-stack-gap, 6px);\n  background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 0%, transparent) 0px, var(--bg) 28px);\n}\n\n.v4-composer-popover {\n  position: absolute;\n  bottom: calc(100% + 8px);\n  left: 0;\n  min-width: 340px;\n  max-width: min(460px, 100%);\n  padding: 6px;\n  border-radius: var(--dsw-radius-lg, 14px);\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line-strong));\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  box-shadow: var(--shadow-card);\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  z-index: 20;\n}\n\n.v4-popover-group {\n  padding: 4px 10px 2px;\n  font-size: 11px;\n  color: var(--muted-2);\n}\n\n.v4-popover-sep {\n  height: 0.5px;\n  margin: 4px 6px;\n  background: var(--line);\n}\n\n.v4-popover-sub {\n  font-size: 12px;\n  color: var(--muted-2);\n}\n\n.v4-popover-item {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 7px 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm, 6px);\n  background: transparent;\n  color: var(--ink);\n  font: inherit;\n  font-size: 13px;\n  text-align: left;\n  cursor: pointer;\n}\n\n.v4-popover-item:hover {\n  background: var(--soft);\n}\n\n.v4-popover-cmd {\n  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;\n  font-size: 12px;\n  color: var(--accent);\n  font-weight: 600;\n}\n\n.v4-popover-label {\n  font-weight: 500;\n}\n\n.v4-popover-desc {\n  margin-left: auto;\n  font-size: 11.5px;\n  color: var(--muted-2);\n}\n\n.v4-composer.is-dragging {\n  border-color: var(--accent);\n}\n\n.v4-drop-hint {\n  padding: 8px 12px;\n  border-radius: var(--dsw-radius-md, 8px);\n  border: 1px dashed var(--accent);\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-size: 12.5px;\n  text-align: center;\n}\n\n.v4-popover-empty {\n  padding: 8px 10px;\n  font-size: 12px;\n  color: var(--muted-2);\n}\n\n.v4-composer-pill-wrap {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 3px 8px;\n  border-radius: 9999px;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  font-size: 12px;\n  transition: background 0.12s ease, color 0.12s ease;\n}\n\n.v4-composer-pill-wrap:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-composer-select {\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n  outline: none;\n  appearance: none;\n}\n\n.v4-composer-agent-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 3px 8px;\n  border-radius: 9999px;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  font-size: 12px;\n  user-select: none;\n}\n\n.v4-tool-btn.is-active {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-composer {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n  padding: 12px 14px 10px;\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line-strong));\n  border-radius: var(--dsw-radius-2xl, 20px);\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  box-shadow: var(--shadow-card);\n  box-sizing: border-box;\n  transition: border-color 0.15s ease;\n}\n\n.v4-composer:focus-within {\n  border-color: var(--dsw-alias-border-l2, var(--line-strong));\n}\n\n.v4-reply-bar {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px 8px;\n  padding: 6px 10px;\n  border-radius: 10px;\n  background: var(--soft);\n  font-size: 12px;\n  min-width: 0;\n}\n\n.v4-reply-text {\n  display: flex;\n  gap: 6px;\n  flex: 1 1 160px;\n  min-width: 0;\n  overflow: hidden;\n  white-space: nowrap;\n}\n\n.v4-reply-text span {\n  display: block;\n  flex: 1;\n  min-width: 0;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  color: var(--muted);\n}\n\n.v4-attach-strip {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px;\n}\n\n.v4-attach-thumb {\n  position: relative;\n  width: 56px;\n  height: 56px;\n  border-radius: 10px;\n  overflow: hidden;\n  border: 1px solid var(--line);\n}\n\n.v4-attach-thumb img {\n  width: 100%;\n  height: 100%;\n  object-fit: cover;\n}\n\n.v4-attach-rm {\n  position: absolute;\n  top: 2px;\n  right: 2px;\n  width: 18px;\n  height: 18px;\n  border: 0;\n  border-radius: 50%;\n  background: rgba(0, 0, 0, 0.65);\n  color: #fff;\n  font-size: 12px;\n  line-height: 1;\n  cursor: pointer;\n  display: grid;\n  place-items: center;\n}\n\n.v4-input {\n  width: 100%;\n  min-width: 0;\n  border: 0;\n  outline: none;\n  resize: none;\n  background: transparent;\n  color: var(--ink);\n  font: inherit;\n  font-size: 14px;\n  line-height: 1.55;\n  min-height: 40px;\n  max-height: var(--dsh-composer-text-max-height, 336px);\n  padding: 2px 4px;\n  box-sizing: border-box;\n}\n\n.v4-input::placeholder {\n  color: var(--muted-2);\n}\n\n.v4-composer-toolbar {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.v4-toolbar-left,\n.v4-toolbar-right {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n}\n\n.v4-tool-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: 1px solid var(--line);\n  border-radius: 50%;\n  background: transparent;\n  color: var(--muted);\n  cursor: pointer;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-tool-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-reply-topic {\n  font: inherit;\n  font-size: 12px;\n  border: 1px solid var(--line);\n  border-radius: 9999px;\n  padding: 3px 10px;\n  background: var(--soft);\n  color: var(--muted);\n  cursor: pointer;\n  outline: none;\n}\n\n.v4-reply-topic:hover {\n  color: var(--ink);\n}\n\n.v4-circle-send {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 32px;\n  height: 32px;\n  border: 0;\n  border-radius: 50%;\n  background: var(--accent);\n  color: var(--accent-ink);\n  cursor: pointer;\n  transition: opacity 0.15s ease, transform 0.1s ease;\n}\n\n.v4-circle-send:disabled {\n  opacity: 0.35;\n  cursor: default;\n}\n\n.v4-circle-send:not(:disabled):active {\n  transform: scale(0.95);\n}\n\n.v4-circle-stop {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 32px;\n  height: 32px;\n  border: 0;\n  border-radius: 50%;\n  background: var(--accent);\n  color: var(--accent-ink);\n  cursor: pointer;\n}\n\n.v4-telemetry {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  flex-wrap: wrap;\n  gap: 12px;\n  font-size: 11.5px;\n  color: var(--muted-2);\n  padding: 0 4px;\n}\n\n/* Shared Buttons */\n.v4-primary-btn {\n  border: 0;\n  border-radius: 9999px;\n  padding: 6px 14px;\n  background: var(--accent);\n  color: var(--accent-ink);\n  font: inherit;\n  font-size: 13px;\n  font-weight: 600;\n  cursor: pointer;\n}\n\n.v4-primary-btn:disabled {\n  opacity: 0.35;\n  cursor: default;\n}\n\n.v4-ghost-btn {\n  border: 1px solid var(--line);\n  border-radius: 9999px;\n  padding: 4px 11px;\n  background: transparent;\n  color: var(--ink);\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.v4-ghost-btn:hover {\n  background: var(--soft);\n}\n\n.v4-icon-btn {\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font-size: 18px;\n  line-height: 1;\n  cursor: pointer;\n  padding: 4px 6px;\n  border-radius: 6px;\n}\n\n.v4-icon-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n/* Right Sidebar (imitating DSH host right-sidebar slot) */\n@keyframes v4-rs-in {\n  from {\n    opacity: 0;\n    transform: translateX(12px);\n  }\n  to {\n    opacity: 1;\n    transform: translateX(0);\n  }\n}\n\n.v4-right-sidebar {\n  position: relative;\n  width: clamp(320px, 34vw, 420px);\n  min-width: 280px;\n  max-width: 560px;\n  border-left: 0.5px solid var(--dsw-alias-border-l4, var(--line));\n  background: var(--dsw-alias-bg-base, var(--bg));\n  display: flex;\n  flex-direction: column;\n  min-height: 0;\n  flex: none;\n  animation: v4-rs-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);\n}\n\n.v4-rs-divider {\n  position: absolute;\n  top: 0;\n  bottom: 0;\n  left: -3px;\n  width: 6px;\n  cursor: col-resize;\n  z-index: 10;\n}\n\n.v4-rs-divider::after {\n  content: '';\n  position: absolute;\n  top: 0;\n  bottom: 0;\n  left: 2px;\n  width: 2px;\n  background: transparent;\n  transition: background 0.15s ease;\n}\n\n.v4-rs-divider:hover::after,\n.v4-rs-divider:active::after {\n  background: var(--dsw-alias-state-business-primary, var(--accent));\n}\n\n.v4-rs-tabstrip {\n  flex: none;\n  height: 40px;\n  padding: 0 8px 0 10px;\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  border-bottom: 1px solid var(--dsw-alias-border-l4, var(--line));\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n}\n\n.v4-rs-tab {\n  position: relative;\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  height: 28px;\n  padding: 0 10px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm, 6px);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  font: inherit;\n  font-size: 12.5px;\n  font-weight: 500;\n  cursor: pointer;\n  white-space: nowrap;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-rs-tab:hover {\n  background: var(--soft);\n  color: var(--dsw-alias-label-primary, var(--ink));\n}\n\n.v4-rs-tab.is-active {\n  background: var(--soft);\n  color: var(--dsw-alias-state-business-primary, var(--accent));\n  font-weight: 600;\n}\n\n.v4-rs-tab-label {\n  max-width: 88px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n}\n\n.v4-rs-spacer {\n  flex: 1;\n}\n\n.v4-rs-icon-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: 0;\n  border-radius: var(--dsw-radius-sm, 6px);\n  background: transparent;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  cursor: pointer;\n  flex: none;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-rs-icon-btn:hover {\n  background: var(--soft);\n  color: var(--dsw-alias-label-primary, var(--ink));\n}\n\n.v4-rs-body,\n.v4-rs-pane {\n  flex: 1;\n  min-height: 0;\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n}\n\n.v4-rs-subhead {\n  flex: none;\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 8px 14px;\n  border-bottom: 1px solid var(--dsw-alias-border-l4, var(--line));\n}\n\n.v4-rs-subtitle {\n  margin-right: auto;\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n}\n\n.v4-drawer-head,\n.v4-modal-head {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  padding: 12px 16px;\n  border-bottom: 1px solid var(--line);\n  background: var(--surface);\n}\n\n.v4-drawer-head strong,\n.v4-modal-head strong {\n  margin-right: auto;\n  font-size: 13.5px;\n  font-weight: 600;\n}\n\n.v4-drawer-icon-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border: 0;\n  border-radius: 8px;\n  background: transparent;\n  color: var(--muted);\n  cursor: pointer;\n  transition: background 0.15s ease, color 0.15s ease;\n}\n\n.v4-drawer-icon-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-drawer-back {\n  display: inline-flex;\n  align-items: center;\n  gap: 4px;\n  border: 1px solid var(--line);\n  border-radius: 8px;\n  padding: 4px 10px;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n}\n\n.v4-drawer-back:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-run-list,\n.v4-run-detail {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  padding: 14px 14px 56px;\n  display: flex;\n  flex-direction: column;\n  gap: 10px;\n}\n\n.v4-drawer-card {\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line));\n  border-radius: var(--dsw-radius-xl, 14px);\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  padding: 12px 14px;\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n/* DSH Session Panel Sections & Flat Rows (_2ImnHa_section / -TO4SG_row) */\n.v4-sp-section {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 6px 0 10px;\n}\n\n.v4-sp-head {\n  display: flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 24px;\n  padding: 0 2px;\n}\n\n.v4-sp-head-toggle {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  border: 0;\n  padding: 0;\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  cursor: pointer;\n}\n\n.v4-sp-fold {\n  font-size: 11px;\n  color: var(--dsw-alias-label-tertiary, var(--muted-2));\n}\n\n.v4-sp-title {\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--dsw-alias-label-primary, var(--ink));\n}\n\n.v4-sp-badge {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  min-width: 16px;\n  height: 16px;\n  padding: 0 5px;\n  border-radius: 999px;\n  background: var(--dsw-alias-interactive-bg-hover, var(--soft));\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  font-size: 11px;\n  font-weight: 500;\n  font-variant-numeric: tabular-nums;\n}\n\n.v4-sp-row {\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  width: 100%;\n  text-align: left;\n  padding: 12px 4px;\n  border: 0;\n  border-bottom: 0.5px solid var(--dsw-alias-border-l2, var(--line));\n  background: transparent;\n  color: var(--ink);\n  font: inherit;\n  cursor: pointer;\n  transition: background 0.12s ease;\n}\n\n.v4-sp-row:hover {\n  background: color-mix(in srgb, var(--soft) 65%, transparent);\n}\n\n.v4-sp-row-top {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n}\n\n.v4-sp-row-title {\n  font-size: 13.5px;\n  font-weight: 500;\n  color: var(--dsw-alias-label-primary, var(--ink));\n  overflow-wrap: anywhere;\n}\n\n.v4-sp-row-sub {\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n\n.v4-sp-row-facts {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  font-size: 12px;\n  color: var(--dsw-alias-label-tertiary, var(--muted-2));\n  font-variant-numeric: tabular-nums;\n}\n\n.v4-sp-link-btn {\n  border: 0;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 12px;\n  cursor: pointer;\n  padding: 2px 6px;\n  border-radius: 6px;\n}\n\n.v4-sp-link-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-sp-link-btn.is-danger {\n  color: var(--dsw-alias-state-error-primary, #ef4444);\n}\n\n.v4-sp-env-box {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  padding: 10px 12px;\n  border-radius: var(--dsw-radius-lg, 12px);\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line));\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n}\n\n.v4-sp-guide-list {\n  display: flex;\n  flex-direction: column;\n  gap: 8px;\n}\n\n.v4-sp-entry {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  width: 100%;\n  text-align: left;\n  padding: 12px 14px;\n  border-radius: var(--dsw-radius-xl, 14px);\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line));\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  color: var(--ink);\n  font: inherit;\n  cursor: pointer;\n  transition: background 0.12s ease;\n}\n\n.v4-sp-entry:hover {\n  background: var(--soft);\n}\n\n.v4-sp-entry-title {\n  font-size: 13.5px;\n  font-weight: 500;\n}\n\n.v4-sp-entry-desc {\n  font-size: 11.5px;\n  color: var(--dsw-alias-label-tertiary, var(--muted-2));\n}\n\n/* DSH right-sidebar\u300C\u5F00\u59CB\u300D\u5F15\u5BFC\u9875 (p2k40q_guide / p2k40q_entry) */\n.v4-rs-guide {\n  flex: 1;\n  min-height: 0;\n  overflow-y: auto;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: safe center;\n  gap: 14px;\n  padding: 20px 24px 64px;\n}\n\n.v4-rs-guide-hero {\n  color: var(--muted-2);\n  margin-bottom: 10px;\n  display: flex;\n}\n\n.v4-rs-guide-entry {\n  box-sizing: border-box;\n  width: 380px;\n  max-width: 100%;\n  min-height: 56px;\n  display: flex;\n  align-items: center;\n  gap: 14px;\n  padding: 12px 18px;\n  border-radius: var(--dsw-radius-xl, 14px);\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line));\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  color: var(--ink);\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  transition: background 0.12s ease;\n}\n\n.v4-rs-guide-entry:hover {\n  background: var(--soft);\n}\n\n.v4-rs-guide-icon {\n  width: 24px;\n  height: 24px;\n  flex: none;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  color: var(--muted);\n}\n\n.v4-rs-guide-text {\n  flex: 1;\n  min-width: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n}\n\n.v4-rs-guide-title {\n  font-size: 13.5px;\n  line-height: 1.4;\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.v4-rs-guide-desc {\n  font-size: 11.5px;\n  line-height: 1.4;\n  color: var(--dsw-alias-label-tertiary, var(--muted-2));\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.v4-rs-guide-kbd {\n  flex: none;\n  font-size: 11.5px;\n  color: var(--muted-2);\n}\n\n.v4-composer-icon-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 26px;\n  height: 26px;\n  border: 0;\n  border-radius: 50%;\n  background: transparent;\n  color: var(--dsw-alias-label-secondary, var(--muted));\n  cursor: pointer;\n}\n\n.v4-composer-icon-btn:hover {\n  background: var(--soft);\n  color: var(--ink);\n}\n\n.v4-drawer-card-label {\n  font-size: 12px;\n  font-weight: 500;\n  color: var(--muted);\n}\n\n.v4-drawer-empty {\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 40px 20px;\n  gap: 6px;\n  border: 1px dashed var(--line);\n  border-radius: 12px;\n  background: var(--surface);\n  color: var(--muted);\n}\n\n.v4-drawer-empty-icon {\n  width: 34px;\n  height: 34px;\n  border-radius: 10px;\n  background: var(--soft);\n  color: var(--muted);\n  display: grid;\n  place-items: center;\n  margin-bottom: 4px;\n}\n\n.v4-drawer-empty-title {\n  font-size: 13.5px;\n  font-weight: 600;\n  color: var(--ink);\n}\n\n.v4-run-card {\n  text-align: left;\n  border: 0.5px solid var(--dsw-alias-border-l3, var(--line));\n  border-radius: var(--dsw-radius-xl, 14px);\n  background: var(--dsw-alias-bg-layer-1, var(--surface));\n  color: inherit;\n  padding: 11px 13px;\n  cursor: pointer;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  font: inherit;\n  transition: border-color 0.15s ease, background 0.15s ease;\n}\n\n.v4-run-card:hover {\n  border-color: var(--line-strong);\n  background: var(--soft);\n}\n\n.v4-run-card-top,\n.v4-run-meta {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12px;\n  color: var(--muted);\n}\n\n.v4-run-card-top time,\n.v4-run-meta time {\n  margin-left: auto;\n  font-size: 11.5px;\n  color: var(--muted-2);\n}\n\n.v4-run-card-title {\n  font-weight: 600;\n  font-size: 13px;\n  line-height: 1.4;\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}\n\n.v4-run-card-sub {\n  font-size: 12px;\n  color: var(--muted);\n  white-space: nowrap;\n  overflow: hidden;\n  text-overflow: ellipsis;\n}\n\n.v4-run-card-foot {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  font-size: 11.5px;\n  color: var(--muted-2);\n}\n\n.v4-run-sec h4 {\n  margin: 0 0 6px;\n  font-size: 12px;\n  font-weight: 600;\n  color: var(--muted);\n}\n\n.v4-run-reply {\n  padding: 10px 12px;\n  border-radius: 10px;\n  background: var(--bg);\n  border: 1px solid var(--line);\n  max-height: 55vh;\n  overflow: auto;\n}\n\n.v4-step-list {\n  margin: 0;\n  padding: 0;\n  list-style: none;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n}\n\n.v4-step-row {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  font-size: 12.5px;\n  padding: 6px 8px;\n  border-radius: 8px;\n  background: var(--bg);\n  border: 1px solid var(--line);\n}\n\n.v4-badge {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  font-size: 11px;\n  font-weight: 600;\n  background: var(--soft);\n  color: var(--muted);\n}\n\n.v4-badge-dot {\n  width: 6px;\n  height: 6px;\n  border-radius: 50%;\n  background: currentColor;\n}\n\n.v4-badge.is-completed {\n  color: #16a34a;\n  background: color-mix(in oklab, #16a34a 12%, transparent);\n}\n\n.v4-badge.is-error,\n.v4-badge.is-interrupted {\n  color: #ef4444;\n  background: color-mix(in oklab, #ef4444 12%, transparent);\n}\n\n.v4-badge.is-running {\n  color: var(--accent);\n  background: var(--accent-soft);\n}\n\n/* Modal */\n.v4-scrim {\n  position: fixed;\n  inset: 0;\n  background: rgba(0, 0, 0, 0.38);\n  display: grid;\n  place-items: center;\n  z-index: 50;\n}\n\n.v4-modal {\n  width: min(480px, calc(100% - 24px));\n  max-height: 85vh;\n  background: var(--surface);\n  border: 1px solid var(--line);\n  border-radius: 16px;\n  box-shadow: var(--shadow-card);\n  display: flex;\n  flex-direction: column;\n  overflow: hidden;\n}\n\n.v4-tabs {\n  display: flex;\n  gap: 6px;\n  padding: 10px 16px;\n  border-bottom: 1px solid var(--line);\n}\n\n.v4-tab {\n  border: 0;\n  border-radius: 9999px;\n  padding: 5px 12px;\n  background: transparent;\n  color: var(--muted);\n  font: inherit;\n  font-size: 12.5px;\n  cursor: pointer;\n}\n\n.v4-tab.is-on {\n  background: var(--accent-soft);\n  color: var(--accent);\n  font-weight: 600;\n}\n\n.v4-modal-body {\n  padding: 16px;\n  overflow-y: auto;\n}\n\n.v4-form-stack {\n  display: grid;\n  gap: 10px;\n}\n\n.v4-form-stack input,\n.v4-form-stack textarea {\n  width: 100%;\n  box-sizing: border-box;\n  font: inherit;\n  padding: 8px 10px;\n  border-radius: 10px;\n  border: 1px solid var(--line);\n  background: var(--bg);\n  color: inherit;\n  outline: none;\n}\n\n.v4-form-stack input:focus,\n.v4-form-stack textarea:focus {\n  border-color: var(--accent);\n}\n\n.v4-inline-row {\n  display: flex;\n  gap: 8px;\n}\n\n.v4-list-row {\n  display: flex;\n  align-items: center;\n  justify-content: space-between;\n  gap: 8px;\n  padding: 8px 10px;\n  border: 1px solid var(--line);\n  border-radius: 10px;\n  font-size: 13px;\n}\n\n.v4-muted {\n  color: var(--muted);\n  font-size: 12.5px;\n}\n\n.v4-error {\n  color: #ef4444;\n  font-size: 13px;\n}\n\n/* Error Banner */\n.v4-err-wrap {\n  padding: 8px 20px 0;\n}\n\n.v4-err-card {\n  display: grid;\n  gap: 6px;\n  padding: 10px 12px;\n  border-radius: 12px;\n  border: 1px solid color-mix(in oklab, #ef4444 38%, transparent);\n  background: color-mix(in oklab, #ef4444 8%, var(--surface));\n  font-size: 13px;\n}\n\n.v4-err-card.is-compact {\n  padding: 8px 10px;\n  font-size: 12px;\n}\n\n.v4-err-head {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: 6px;\n}\n\n.v4-err-layer {\n  font-size: 11px;\n  font-weight: 700;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  background: #ef4444;\n  color: #fff;\n}\n\n.v4-err-layer.is-bridge { background: #d97706; }\n.v4-err-layer.is-llm { background: #7c3aed; }\n.v4-err-layer.is-db { background: #dc2626; }\n.v4-err-layer.is-client { background: #475569; }\n.v4-err-layer.is-mailbox,\n.v4-err-layer.is-browser { background: #0284c7; }\n\n.v4-err-code,\n.v4-err-reqid {\n  font-size: 11px;\n  color: var(--muted);\n  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;\n}\n\n.v4-err-spacer {\n  flex: 1;\n}\n\n.v4-err-action {\n  border: 1px solid var(--line);\n  background: transparent;\n  color: inherit;\n  font: inherit;\n  font-size: 11px;\n  padding: 2px 8px;\n  border-radius: 9999px;\n  cursor: pointer;\n}\n\n.v4-err-action:hover {\n  background: var(--soft);\n}\n\n.v4-err-close {\n  border: 0;\n  background: transparent;\n  color: inherit;\n  font-size: 16px;\n  line-height: 1;\n  padding: 0 4px;\n  cursor: pointer;\n  opacity: 0.7;\n}\n\n.v4-err-msg {\n  font-weight: 500;\n  overflow-wrap: anywhere;\n}\n\n.v4-err-hint {\n  font-size: 12px;\n  color: var(--muted);\n  line-height: 1.45;\n  overflow-wrap: anywhere;\n}\n\n.v4-err-details {\n  margin: 2px 0 0;\n  padding: 8px 10px;\n  border-radius: 8px;\n  background: var(--bg);\n  border: 1px solid var(--line);\n  font-size: 11px;\n  line-height: 1.45;\n  max-height: 180px;\n  overflow: auto;\n  white-space: pre-wrap;\n  overflow-wrap: anywhere;\n}\n";
 
 // plugin/client/entry.ts
-var h13 = import_react13.default.createElement;
+var h14 = import_react14.default.createElement;
 var PANEL_ID = "dshbot";
 var MARKDOWN_LABELS = {
   code: {
@@ -2497,10 +2980,10 @@ function apply(ctx) {
     id: PANEL_ID,
     order: 20,
     label: "DshbOT"
-  }, (props) => h13("span", {
+  }, (props) => h14("span", {
     className: "dshbot-glyph",
     onClick: (event) => toggle(event, props.active)
-  }, h13(
+  }, h14(
     "svg",
     {
       width: props.size ?? 16,
@@ -2509,18 +2992,18 @@ function apply(ctx) {
       "aria-hidden": "true",
       focusable: "false"
     },
-    h13("circle", { cx: 3.2, cy: 8, r: 1.7, fill: "currentColor" }),
-    h13("circle", { cx: 8, cy: 8, r: 1.7, fill: "currentColor" }),
-    h13("circle", { cx: 12.8, cy: 8, r: 1.7, fill: "currentColor" })
+    h14("circle", { cx: 3.2, cy: 8, r: 1.7, fill: "currentColor" }),
+    h14("circle", { cx: 8, cy: 8, r: 1.7, fill: "currentColor" }),
+    h14("circle", { cx: 12.8, cy: 8, r: 1.7, fill: "currentColor" })
   ))));
   ctx.slots.inject("main", () => ctx.slots.register({
     name: "main",
     key: PANEL_ID
-  }, () => h13(
-    import_react13.default.Fragment,
+  }, () => h14(
+    import_react14.default.Fragment,
     null,
-    h13("style", null, styles_default),
-    h13(App, { markdownRenderer: import_dsh_client_ui_primitives.MarkdownText, labels: MARKDOWN_LABELS })
+    h14("style", null, styles_default),
+    h14(App, { markdownRenderer: import_dsh_client_ui_primitives.MarkdownText, labels: MARKDOWN_LABELS })
   )));
 }
 var entry_default = {

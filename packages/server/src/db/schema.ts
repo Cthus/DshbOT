@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { API_VERSION, DEFAULT_DOT } from '@dshbot/protocol'
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 export const SCHEMA_SQL = `
 PRAGMA journal_mode = WAL;
@@ -105,6 +105,21 @@ CREATE TABLE IF NOT EXISTS mail_messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_mail_created ON mail_messages(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS browser_profiles (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  stealth INTEGER NOT NULL DEFAULT 0,
+  persistent INTEGER NOT NULL DEFAULT 1,
+  storage_state_json TEXT NOT NULL DEFAULT '',
+  cookie_count INTEGER NOT NULL DEFAULT 0,
+  origin_count INTEGER NOT NULL DEFAULT 0,
+  last_refreshed_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 `
 
 export function initSchema(db: DatabaseSync, now = Date.now()): void {

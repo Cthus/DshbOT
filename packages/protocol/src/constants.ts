@@ -31,6 +31,12 @@ export const LIMITS = Object.freeze({
   MAX_PAGE_SIZE: 100,
   DEFAULT_MAX_STEPS: 12,
   MAX_DOT_NAME: 40,
+  MAX_BROWSER_PROFILES: 30,
+  MAX_BROWSER_PROFILE_NAME: 60,
+  MAX_BROWSER_PROFILE_DESC: 240,
+  MAX_BROWSER_JS_CHARS: 16_000,
+  MAX_SNAPSHOT_CHARS: 24_000,
+  MAX_BROWSER_ACTIONS: 40,
   DEFAULT_FONT_SIZE_MIN: 10,
   DEFAULT_FONT_SIZE_MAX: 22,
 })
@@ -68,6 +74,7 @@ export const SSE_EVENTS = Object.freeze({
   SCHEDULE_UPDATED: 'schedule.updated',
   DOT_UPDATED: 'dot.updated',
   MAIL_RECEIVED: 'mail.received',
+  BROWSER_UPDATED: 'browser.updated',
   HEARTBEAT: 'heartbeat',
 } as const)
 

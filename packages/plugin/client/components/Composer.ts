@@ -20,6 +20,29 @@ function SendIcon(): unknown {
     h('polyline', { points: '5 12 12 5 19 12' }))
 }
 
+function ShieldModeIcon(): unknown {
+  return h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+    h('path', { d: 'M12 2l7 3v6c0 5-3.5 9-7 11-3.5-2-7-6-7-11V5l7-3z' }),
+    h('line', { x1: 12, y1: 8, x2: 12, y2: 13 }),
+    h('circle', { cx: 12, cy: 16, r: 0.7, fill: 'currentColor' }))
+}
+
+function AgentPillIcon(): unknown {
+  return h('svg', { width: 13, height: 13, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+    h('circle', { cx: 9, cy: 8, r: 3 }),
+    h('path', { d: 'M3 19c0-3 2.7-5 6-5s6 2 6 5' }),
+    h('circle', { cx: 17.5, cy: 9.5, r: 2 }),
+    h('path', { d: 'M16 14.5c2.2.4 4 1.9 4 4.5' }))
+}
+
+function VolumeIcon({ muted }: { muted: boolean }): unknown {
+  return h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+    h('polygon', { points: '11 5 6 9 2 9 2 15 6 15 11 19 11 5' }),
+    muted
+      ? h('line', { x1: 22, y1: 9, x2: 16, y2: 15 })
+      : h('path', { d: 'M15.54 8.46a5 5 0 0 1 0 7.07' }))
+}
+
 function StopIcon(): unknown {
   return h('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': 'true' },
     h('rect', { x: 4, y: 4, width: 16, height: 16, rx: 3 }))
@@ -92,6 +115,7 @@ export function Composer({
   onTargetTopic,
   running,
   sending,
+  connected,
   dotName,
   onSend,
   onStop,
@@ -102,6 +126,9 @@ export function Composer({
 
   const [plusMenuOpen, setPlusMenuOpen] = React.useState(false)
   const [slashOpen, setSlashOpen] = React.useState(false)
+  const [mentionOpen, setMentionOpen] = React.useState(false)
+  const [permMode, setPermMode] = React.useState<'full' | 'ask' | 'chat'>('full')
+  const [ttsMuted, setTtsMuted] = React.useState(false)
   const [dragging, setDragging] = React.useState(false)
 
   const canSend = !running && !sending && (Boolean(draft.trim()) || attachments.length > 0)
@@ -114,18 +141,19 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 336)}px`
   }, [draft])
 
-  // 点击外部关闭 + 菜单 / / 命令菜单
+  // 点击外部关闭 + 菜单 / / 命令菜单 / @ 引用菜单
   React.useEffect(() => {
-    if (!plusMenuOpen && !slashOpen) return
+    if (!plusMenuOpen && !slashOpen && !mentionOpen) return
     const onDown = (e: MouseEvent) => {
       if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
         setPlusMenuOpen(false)
         setSlashOpen(false)
+        setMentionOpen(false)
       }
     }
     window.addEventListener('mousedown', onDown)
     return () => window.removeEventListener('mousedown', onDown)
-  }, [plusMenuOpen, slashOpen])
+  }, [plusMenuOpen, slashOpen, mentionOpen])
 
   const handleFiles = async (files: FileList | File[] | null | undefined): Promise<void> => {
     const next = await readFilesAsAttachments(files)
@@ -150,6 +178,7 @@ export function Composer({
   const handleDraftChange = (val: string): void => {
     onDraft(val)
     setSlashOpen(val.startsWith('/'))
+    setMentionOpen(/(?:^|\s)@[^\s]*$/.test(val))
   }
 
   const submit = (e: { preventDefault(): void }): void => {
@@ -157,6 +186,7 @@ export function Composer({
     if (!canSend) return
     setPlusMenuOpen(false)
     setSlashOpen(false)
+    setMentionOpen(false)
     onSend()
   }
 
@@ -177,8 +207,27 @@ export function Composer({
         h('span', { className: 'v4-popover-label' }, item.label),
         h('span', { className: 'v4-popover-desc' }, item.desc)))),
 
-    // [DSH Session] + 号弹出菜单（添加文件或调用指令）
+    // [DSH Session] @ 引用话题/对话菜单
+    mentionOpen && h('div', { className: 'v4-composer-popover', role: 'menu', 'aria-label': '引用话题' },
+      topics.length === 0
+        ? h('div', { className: 'v4-popover-empty' }, '暂无可引用的话题')
+        : topics.map((t) => h('button', {
+          key: t.id,
+          type: 'button',
+          className: 'v4-popover-item',
+          onClick: () => {
+            setMentionOpen(false)
+            onTargetTopic(t.id)
+            onDraft(draft.replace(/@[^\s]*$/, `#${t.title} `))
+            textareaRef.current?.focus()
+          },
+        },
+          h('span', { className: 'v4-popover-cmd' }, `#${t.title}`),
+          h('span', { className: 'v4-popover-desc' }, '归入此话题')))),
+
+    // [DSH Session] + 号弹出菜单（1:1 照搬 DSH「添加 / 指令」分组菜单）
     plusMenuOpen && h('div', { className: 'v4-composer-popover is-plus', role: 'menu', 'aria-label': '添加文件或调用指令' },
+      h('div', { className: 'v4-popover-group' }, '添加'),
       h('button', {
         type: 'button',
         className: 'v4-popover-item',
@@ -187,20 +236,95 @@ export function Composer({
           fileRef.current?.click()
         },
       },
-        h('span', { className: 'v4-popover-label' }, '添加图片 / 文件'),
-        h('span', { className: 'v4-popover-desc' }, '最多 4 张图片')),
+        h('span', { className: 'v4-popover-label' }, '文件'),
+        h('span', { className: 'v4-popover-sub' }, 'file')),
       h('button', {
         type: 'button',
         className: 'v4-popover-item',
         onClick: () => {
           setPlusMenuOpen(false)
-          onDraft('/')
-          setSlashOpen(true)
+          onDraft('/goal ')
           textareaRef.current?.focus()
         },
       },
-        h('span', { className: 'v4-popover-label' }, '调用指令'),
-        h('span', { className: 'v4-popover-desc' }, '/plan · /memory · /schedule'))),
+        h('span', { className: 'v4-popover-label' }, '目标'),
+        h('span', { className: 'v4-popover-sub' }, 'goal'),
+        h('span', { className: 'v4-popover-desc' }, '设置或查看长期任务目标')),
+      h('button', {
+        type: 'button',
+        className: 'v4-popover-item',
+        onClick: () => {
+          setPlusMenuOpen(false)
+          onDraft('/feedback ')
+          textareaRef.current?.focus()
+        },
+      },
+        h('span', { className: 'v4-popover-label' }, '反馈'),
+        h('span', { className: 'v4-popover-sub' }, 'feedback'),
+        h('span', { className: 'v4-popover-desc' }, '发送关于当前会话的反馈')),
+
+      h('div', { className: 'v4-popover-sep' }),
+      h('div', { className: 'v4-popover-group' }, '指令'),
+      h('button', {
+        type: 'button',
+        className: 'v4-popover-item',
+        onClick: () => {
+          setPlusMenuOpen(false)
+          onDraft('/compact ')
+          textareaRef.current?.focus()
+        },
+      },
+        h('span', { className: 'v4-popover-label' }, '压缩'),
+        h('span', { className: 'v4-popover-sub' }, 'compact'),
+        h('span', { className: 'v4-popover-desc' }, '压缩以上对话内容')),
+      h('button', {
+        type: 'button',
+        className: 'v4-popover-item',
+        onClick: () => {
+          setPlusMenuOpen(false)
+          onDraft('/permission ')
+          textareaRef.current?.focus()
+        },
+      },
+        h('span', { className: 'v4-popover-label' }, '权限'),
+        h('span', { className: 'v4-popover-sub' }, 'permission'),
+        h('span', { className: 'v4-popover-desc' }, '切换权限预设（沙箱模式与审批策略）')),
+      h('button', {
+        type: 'button',
+        className: 'v4-popover-item',
+        onClick: () => {
+          setPlusMenuOpen(false)
+          onDraft('/model ')
+          textareaRef.current?.focus()
+        },
+      },
+        h('span', { className: 'v4-popover-label' }, '模型'),
+        h('span', { className: 'v4-popover-sub' }, 'model'),
+        h('span', { className: 'v4-popover-desc' }, '选择本会话使用的模型')),
+      h('button', {
+        type: 'button',
+        className: 'v4-popover-item',
+        onClick: () => {
+          setPlusMenuOpen(false)
+          onDraft('/export ')
+          textareaRef.current?.focus()
+        },
+      },
+        h('span', { className: 'v4-popover-label' }, '下载日志'),
+        h('span', { className: 'v4-popover-sub' }, 'export'),
+        h('span', { className: 'v4-popover-desc' }, '将当前会话内容导出为 ZIP')),
+      h('button', {
+        type: 'button',
+        className: 'v4-popover-item',
+        onClick: () => {
+          setPlusMenuOpen(false)
+          onDraft('/feedback ')
+          textareaRef.current?.focus()
+        },
+      },
+        h('span', { className: 'v4-popover-label' }, '反馈'),
+        h('span', { className: 'v4-popover-sub' }, 'feedback'),
+        h('span', { className: 'v4-popover-desc' }, '重启 DSH'))),
 
     h('form', {
       className: `v4-composer${dragging ? ' is-dragging' : ''}`,
@@ -262,6 +386,7 @@ export function Composer({
           if (e.key === 'Escape') {
             setPlusMenuOpen(false)
             setSlashOpen(false)
+            setMentionOpen(false)
             return
           }
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) {
@@ -292,19 +417,45 @@ export function Composer({
             'aria-expanded': plusMenuOpen,
             onClick: () => {
               setSlashOpen(false)
+              setMentionOpen(false)
               setPlusMenuOpen((v) => !v)
             },
           }, h(PlusIcon)),
-          topics.length > 0 && h('select', {
-            className: 'v4-reply-topic',
-            'aria-label': '归入话题',
-            value: targetTopicId || '',
-            onChange: (e: ChangeEvent<HTMLSelectElement>) => onTargetTopic(e.target.value || null),
-          },
-            h('option', { value: '' }, '# 未分类'),
-            topics.map((t) => h('option', { key: t.id, value: t.id }, `# ${t.title}`)))),
+          // [DSH Session] 左侧权限模式胶囊（对应 DSH「完全权限 ⌄」）
+          h('div', { className: 'v4-composer-pill-wrap' },
+            h(ShieldModeIcon),
+            h('select', {
+              className: 'v4-composer-select',
+              'aria-label': '权限模式',
+              value: permMode,
+              onChange: (e: ChangeEvent<HTMLSelectElement>) => setPermMode(e.target.value as 'full' | 'ask' | 'chat'),
+            },
+              h('option', { value: 'full' }, '完全权限 ⌄'),
+              h('option', { value: 'ask' }, '询问确认 ⌄'),
+              h('option', { value: 'chat' }, '仅对话 ⌄'))),
+          topics.length > 0 && h('div', { className: 'v4-composer-pill-wrap' },
+            h('select', {
+              className: 'v4-composer-select',
+              'aria-label': '归入话题',
+              value: targetTopicId || '',
+              onChange: (e: ChangeEvent<HTMLSelectElement>) => onTargetTopic(e.target.value || null),
+            },
+              h('option', { value: '' }, '# 未分类 ⌄'),
+              topics.map((t) => h('option', { key: t.id, value: t.id }, `# ${t.title} ⌄`))))),
 
         h('div', { className: 'v4-toolbar-right' },
+          // [DSH Session] 语音/播报开关图标
+          h('button', {
+            type: 'button',
+            className: 'v4-composer-icon-btn',
+            title: ttsMuted ? '开启语音提示' : '静音语音提示',
+            'aria-label': '语音提示开关',
+            onClick: () => setTtsMuted((v) => !v),
+          }, h(VolumeIcon, { muted: ttsMuted })),
+          // [DSH Session] 右侧助手/模型胶囊（对应 DSH「Flint 1.1 Default ⌄」）
+          h('span', { className: 'v4-composer-agent-pill', title: connected ? '云端服务在线' : '重连中' },
+            h(AgentPillIcon),
+            h('span', null, `${dotName || 'Dot'} · Default`)),
           running
             ? h('button', {
               type: 'button',

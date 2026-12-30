@@ -28,6 +28,7 @@ import { ConversationThread } from './components/ConversationThread.ts'
 import { Composer, type ReplyTarget } from './components/Composer.ts'
 import { ErrorBanner } from './components/ErrorBanner.ts'
 import { RunDrawer } from './components/RunDrawer.ts'
+import { SessionPanel } from './components/SessionPanel.ts'
 import { MailboxPanel } from './components/MailboxPanel.ts'
 import { BrowserPanel } from './components/BrowserPanel.ts'
 import { SettingsModal } from './components/SettingsModal.ts'
@@ -36,7 +37,7 @@ import { ProfileEditModal, type AvatarFrameId } from './components/ProfileEditMo
 const h = React.createElement
 
 /** 右侧栏支持的 Tab 标识（对应 DSH sidebar.right.pane.tab） */
-export type SessionSideTab = 'runs' | 'mail' | 'browser'
+export type SessionSideTab = 'session' | 'runs' | 'mail' | 'browser'
 
 /** 模板外部注入的数据与回调（可按需精简或直接接入 App.ts 的状态 hook） */
 export interface SessionTemplateProps {
@@ -174,7 +175,7 @@ export function SessionTemplate(props: SessionTemplateProps): unknown {
     threadRef: externalThreadRef,
     onJumpTo,
     runs,
-    defaultSideTab = 'runs',
+    defaultSideTab = 'session',
     memories,
     schedules,
     onSaveDot,
@@ -441,31 +442,25 @@ export function SessionTemplate(props: SessionTemplateProps): unknown {
         title: '拖拽调整宽度',
         onPointerDown: startResize,
       }),
-      // [Slot: sidebar.right.tabStrip] 40px 顶部标签栏 + 收起按钮
+      // [Slot: sidebar.right.tabStrip] 40px 顶部标签栏 + 收起按钮（1:1 对齐 DSH「🧭 开始」栏）
       h('div', { className: 'v4-rs-tabstrip', role: 'tablist', 'aria-label': '右侧面板切换' },
         h('button', {
           type: 'button',
           role: 'tab',
-          'aria-selected': sidePanel === 'runs',
-          className: `v4-rs-tab${sidePanel === 'runs' ? ' is-active' : ''}`,
-          onClick: () => openTab('runs'),
+          'aria-selected': sidePanel === 'session',
+          className: `v4-rs-tab${sidePanel === 'session' ? ' is-active' : ''}`,
+          onClick: () => openTab('session'),
+        }, h('span', { className: 'v4-rs-tab-label' }, '🧭 开始')),
+        sidePanel !== 'session' && h('button', {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': true,
+          className: 'v4-rs-tab is-active',
+          onClick: () => openTab(sidePanel),
         },
-          h('span', { className: 'v4-rs-tab-label' }, '运行记录'),
-          runs.length > 0 && h('span', { className: 'v4-tab-badge' }, runs.length)),
-        h('button', {
-          type: 'button',
-          role: 'tab',
-          'aria-selected': sidePanel === 'mail',
-          className: `v4-rs-tab${sidePanel === 'mail' ? ' is-active' : ''}`,
-          onClick: () => openTab('mail'),
-        }, h('span', { className: 'v4-rs-tab-label' }, '邮箱')),
-        h('button', {
-          type: 'button',
-          role: 'tab',
-          'aria-selected': sidePanel === 'browser',
-          className: `v4-rs-tab${sidePanel === 'browser' ? ' is-active' : ''}`,
-          onClick: () => openTab('browser'),
-        }, h('span', { className: 'v4-rs-tab-label' }, '浏览器')),
+          h('span', { className: 'v4-rs-tab-label' },
+            sidePanel === 'runs' ? '运行记录' : sidePanel === 'mail' ? '邮箱' : '浏览器'),
+          sidePanel === 'runs' && runs.length > 0 && h('span', { className: 'v4-tab-badge' }, runs.length)),
         h('span', { className: 'v4-rs-spacer' }),
         h('button', {
           type: 'button',
@@ -476,6 +471,10 @@ export function SessionTemplate(props: SessionTemplateProps): unknown {
         }, h(SidebarRightIcon, { open: true }))),
       // [Slot: sidebar.right.pane.tab] 各面板主体
       h('div', { className: 'v4-rs-body' },
+        sidePanel === 'session' && h(SessionPanel, {
+          onOpenSettings: () => setSettingsOpen(true),
+          onOpenTab: (t) => openTab(t),
+        }),
         sidePanel === 'runs' && h(RunDrawer, {
           runs,
           topics,
