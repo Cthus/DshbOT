@@ -31,16 +31,20 @@ git clone https://github.com/Cthus/DshbOT.git && cd DshbOT
 DshbOT 由两部分组成：**本地 DSH 里的 DshbOT 插件**只提供界面和 HTTP 桥接；**独立的 Dot 服务**运行在云主机（或任意独立 Node 进程）上，保存唯一 Dot 的状态、会话、记忆、邮箱与定时任务，并自己驱动模型和工具循环。云主机不安装、不启动 DSH。
 
 ```
-cloud/
-  agent/          Dot agent：对话策略、记忆、任务记录、独立 OpenAI 兼容模型/工具循环、浏览器
-  service/        Dot 服务：独立 HTTP 服务、状态、会话文件、邮箱、定时、后台维护
-  deploy/         云端服务 systemd 单元、环境模板、verify-cloud.mjs、migrate-data.mjs
-  dshbot-server/  可选远端浏览器（Chrome + CDP + 鉴权），用于云浏览器
-local/
-  dsh-plugin/     DSH 插件：仅 webServer 宿主与 /dshbot-api 桥接、client UI
-  access/         本机 SSH 私有隧道脚本
+packages/
+  protocol/       v4 协议、数据结构、校验与错误模型
+  agent/          Dot agent：对话策略、记忆、任务记录、OpenAI 兼容模型/工具循环
+  server/         Dot 服务：HTTP/SSE 服务、SQLite 存储、邮箱、定时调度、浏览器接管
+  plugin/         DSH 插件：host 桥接与 client UI（dist/client.js 为构建产物）
+  deploy/         v4 部署配置与 systemd 单元
+scripts/
+  access/         本机 SSH 私有隧道与桥接配置脚本
+  build-plugin.mjs
+  migrate-v3-to-v4.mjs
 docs/             架构与能力边界
-legacy/v2/        旧插件，仅回滚参考
+legacy/
+  v2/             v2 历史归档
+  v3/             v3.5 历史归档（原 cloud/ 与 local/dsh-plugin/）
 ```
 
 模块边界与通信关系见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。部署步骤见 [cloud/deploy/README.md](cloud/deploy/README.md)。

@@ -3,7 +3,7 @@ node_modules/
 
 # Temporary and runtime data
 .tmp/
-cloud/dshbot-server/data/
+legacy/v3/cloud/dshbot-server/data/
 *.log
 
 # Local tooling and exported conversations

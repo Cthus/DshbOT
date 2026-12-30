@@ -9,10 +9,31 @@ const COLLAPSE_THRESHOLD = 1800
 function formatTime(ts: number | undefined): string {
   if (!ts) return ''
   try {
-    return new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
+    const d = new Date(ts)
+    const month = d.getMonth() + 1
+    const day = d.getDate()
+    const hh = String(d.getHours()).padStart(2, '0')
+    const mm = String(d.getMinutes()).padStart(2, '0')
+    return `${month}月${day}日 ${hh}:${mm}`
   } catch {
     return ''
   }
+}
+
+function TerminalPromptIcon(): unknown {
+  return h('svg', {
+    width: 14,
+    height: 14,
+    viewBox: '0 0 16 16',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.5,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': 'true',
+  },
+    h('polyline', { points: '3.5 4.5 7 8 3.5 11.5' }),
+    h('line', { x1: 8.5, y1: 11.5, x2: 12.5, y2: 11.5 }))
 }
 
 function CopyIcon(): unknown {
@@ -34,18 +55,18 @@ function RunActivity({ run }: { run: Run }): unknown {
   if (steps.length === 0 && plan.length === 0) return null
 
   const summary = steps.length > 0
-    ? `已执行 ${steps.length} 个工具步骤`
-    : `已完成 ${plan.length} 项计划`
+    ? `执行了命令并已调用 ${steps.length} 个工具`
+    : `已完成 ${plan.length} 项分析`
 
   return h('div', { className: 'v4-activity' },
     h('button', {
       type: 'button',
-      className: 'v4-activity-toggle',
+      className: 'v4-step-inline-toggle',
       onClick: () => setOpen((v) => !v),
     },
-      h('span', null, run.status === 'error' ? '!' : '✓'),
+      h(TerminalPromptIcon),
       h('span', null, summary),
-      h('span', null, open ? '▴' : '▾')),
+      h('span', { className: 'v4-step-chevron' }, open ? '▴' : '▾')),
     open && h('div', { className: 'v4-activity-list' },
       steps.map((s, i) => h('div', { key: `s-${i}`, className: 'v4-activity-item' },
         h('span', null, s.status === 'error' ? '✗' : s.status === 'running' ? '…' : '✓'),
@@ -93,6 +114,7 @@ export function MessageItem({
 
   return h('div', {
     id: `v4-msg-${message.id}`,
+    'data-msg-id': message.id,
     className: `v4-msg-row is-${message.role}`,
   },
     h('div', { className: 'v4-msg-col' },
@@ -102,8 +124,17 @@ export function MessageItem({
         title: `只看「${topicTitle}」`,
         onClick: () => onSelectTopic?.(message.topicId),
       }, `# ${topicTitle}`),
+      // DSH Session 风格：用户附件独立成行显示在气泡上方
+      message.role === 'user' && message.attachments?.length > 0 && h('div', { className: 'v4-images is-user-row' },
+        message.attachments.map((img, i) => h('img', {
+          key: i,
+          alt: '图片',
+          loading: 'lazy',
+          src: `data:${img.mime};base64,${img.data}`,
+        }))),
+      // DSH Session 风格：助手工具执行轨迹折叠区
       message.role === 'assistant' && run && h(RunActivity, { run }),
-      h('div', { className: `v4-msg is-${message.role}` },
+      (message.content || message.replyExcerpt || message.role !== 'user' || !message.attachments?.length) && h('div', { className: `v4-msg is-${message.role}` },
         message.role === 'scheduled' && h('div', { className: 'v4-role-badge' }, '定时任务'),
         message.role === 'email' && h('div', { className: 'v4-role-badge' }, '邮件消息'),
         message.replyExcerpt && h('button', {
@@ -112,7 +143,7 @@ export function MessageItem({
           title: '跳到原消息',
           onClick: () => message.replyToId && onJumpTo?.(message.replyToId),
         }, `回复：${message.replyExcerpt}`),
-        message.attachments?.length > 0 && h('div', { className: 'v4-images' },
+        message.role !== 'user' && message.attachments?.length > 0 && h('div', { className: 'v4-images' },
           message.attachments.map((img, i) => h('img', {
             key: i,
             alt: '图片',
@@ -126,8 +157,17 @@ export function MessageItem({
           type: 'button',
           className: 'v4-expand-btn',
           onClick: () => setExpanded((v) => !v),
-        }, expanded ? '收起长回复' : `展开全文（共 ${message.content.length} 字）`))),
-    h('div', { className: 'v4-msg-meta' },
+        }, expanded ? '收起长回复' : `展开全文（共 ${message.content.length} 字）`)),
+      // DSH Session 风格：回合中断提示分割线
+      message.role === 'assistant' && run?.status === 'interrupted' && h('div', { className: 'v4-turn-stopped' },
+        h('span', null, '已停止')),
+      // DSH Session 风格：回合失败内联提示行
+      message.role === 'assistant' && run?.status === 'error' && run.error && h('div', { className: 'v4-turn-error' },
+        h('span', { className: 'v4-turn-error-dot', 'aria-hidden': 'true' }),
+        h('span', { className: 'v4-turn-error-copy' },
+          h('span', { className: 'v4-turn-error-title' }, '执行失败'),
+          h('span', { className: 'v4-turn-error-msg' }, run.error)))),
+    h('div', { className: `v4-msg-meta is-${message.role}` },
       message.createdAt && h('time', null, formatTime(message.createdAt)),
       message.content && h('button', {
         type: 'button',

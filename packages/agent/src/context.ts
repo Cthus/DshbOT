@@ -18,6 +18,9 @@ export function buildSystemPrompt({
     '用户要求创建、查看、启停或删除定时任务时，调用 schedule_manage 工具处理。',
     '用户开启明显不同的新话题时，可调用 topic_manage 创建或切换话题标签。',
   ]
+  if (dot.browserEnabled) {
+    lines.push('云浏览器已启用：可用 browser_use 访问网页，优先使用 snapshot（紧凑 @ref 语义树）和 run_js 多步脚本以节省 token，多账号切换用 list_profiles/use_profile；遇到登录或验证码时返回 live_view 链接请用户接管。')
+  }
   if (topics.length > 0) {
     const list = topics.slice(0, 20).map((t) => `${t.title}(${t.id})`).join('、')
     lines.push(`当前话题：${activeTopic ? `${activeTopic.title}(${activeTopic.id})` : '未分类'}；已有话题：${list}`)

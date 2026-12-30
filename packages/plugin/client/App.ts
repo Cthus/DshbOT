@@ -1,19 +1,12 @@
-import React, { type ChangeEvent } from 'react'
+import React from 'react'
 import type { Attachment, DotProfile, Memory, Message, Run, Schedule, Topic } from '@dshbot/protocol'
 import type { MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives'
 import { api, subscribeEvents } from './api.ts'
-import { SafeMarkdown, type MarkdownRenderer } from './components/Markdown.ts'
-import { MessageItem } from './components/MessageItem.ts'
-import { Composer, type ReplyTarget } from './components/Composer.ts'
-import { RunDrawer } from './components/RunDrawer.ts'
-import { MailboxPanel } from './components/MailboxPanel.ts'
-import { BrowserPanel } from './components/BrowserPanel.ts'
-import { SettingsModal } from './components/SettingsModal.ts'
-import { ErrorBanner } from './components/ErrorBanner.ts'
+import type { MarkdownRenderer } from './components/Markdown.ts'
+import type { ReplyTarget } from './components/Composer.ts'
+import { SessionTemplate } from './SessionTemplate.ts'
 
 const h = React.createElement
-
-type SidePanel = '' | 'runs' | 'mail' | 'browser'
 
 interface MessagesResponse {
   messages?: Message[]
@@ -56,15 +49,11 @@ export function App({ markdownRenderer, labels }: AppProps): unknown {
   const [replyTo, setReplyTo] = React.useState<ReplyTarget | null>(null)
   const [targetTopicId, setTargetTopicId] = React.useState<string | null>(null)
   const [sending, setSending] = React.useState(false)
-  const [sidePanel, setSidePanel] = React.useState<SidePanel>('')
-  const [settingsOpen, setSettingsOpen] = React.useState(false)
   const [error, setError] = React.useState<unknown>(null)
   const [connected, setConnected] = React.useState(false)
   const [now, setNow] = React.useState<number>(() => Date.now())
   const threadRef = React.useRef<HTMLDivElement>(null)
 
-  const topicMap = React.useMemo(() => new Map(topics.map((t) => [t.id, t.title])), [topics])
-  const runMap = React.useMemo(() => new Map(runs.map((r) => [r.id, r])), [runs])
   const activeRun = React.useMemo(() => runs.find((r) => r.status === 'running') || null, [runs])
 
   React.useEffect(() => {
@@ -200,127 +189,54 @@ export function App({ markdownRenderer, labels }: AppProps): unknown {
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
-  const activeTopicTitle = topicFilter !== 'all' ? (topicMap.get(topicFilter) || topicFilter) : ''
   const elapsedText = activeRun?.startedAt ? formatElapsed(now - activeRun.startedAt) : ''
 
-  return h('div', { className: 'v4-shell' },
-    h('main', { className: 'v4-main' },
-      h('div', { className: 'v4-header-wrap' },
-        h('header', { className: 'v4-head' },
-          h('div', { className: 'v4-brand' },
-            h('span', { className: 'v4-title' }, dot.name),
-            h('span', { className: 'v4-status-pill' },
-              h('span', { className: `v4-dot${connected ? ' is-live' : ''}` }),
-              connected ? '在线' : '重连中'),
-            activeTopicTitle && h('button', {
-              type: 'button',
-              className: 'v4-filter-chip',
-              title: '清除话题筛选',
-              onClick: () => void changeFilter('all'),
-            }, `# ${activeTopicTitle} ×`)),
-          h('span', { className: 'v4-head-spacer' }),
-          h('div', { className: 'v4-head-actions' },
-            topics.length > 0 && h('select', {
-              className: 'v4-topic-select',
-              'aria-label': '筛选话题',
-              value: topicFilter,
-              onChange: (e: ChangeEvent<HTMLSelectElement>) => void changeFilter(e.target.value),
-            },
-              h('option', { value: 'all' }, '全部话题'),
-              topics.map((t) => h('option', { key: t.id, value: t.id }, `# ${t.title}`))),
-            h('button', { type: 'button', className: 'v4-ghost-btn', onClick: () => setSettingsOpen(true) }, '设置'))),
-        h('nav', { className: 'v4-nav-tabs', 'aria-label': '视图切换' },
-          h('button', {
-            type: 'button',
-            className: `v4-nav-tab${sidePanel === '' ? ' is-active' : ''}`,
-            onClick: () => setSidePanel(''),
-          }, '对话'),
-          h('button', {
-            type: 'button',
-            className: `v4-nav-tab${sidePanel === 'runs' ? ' is-active' : ''}`,
-            onClick: () => setSidePanel((p) => p === 'runs' ? '' : 'runs'),
-          }, '运行记录', runs.length > 0 && h('span', { className: 'v4-tab-badge' }, runs.length)),
-          h('button', {
-            type: 'button',
-            className: `v4-nav-tab${sidePanel === 'mail' ? ' is-active' : ''}`,
-            onClick: () => setSidePanel((p) => p === 'mail' ? '' : 'mail'),
-          }, '邮箱'),
-          h('button', {
-            type: 'button',
-            className: `v4-nav-tab${sidePanel === 'browser' ? ' is-active' : ''}`,
-            onClick: () => setSidePanel((p) => p === 'browser' ? '' : 'browser'),
-          }, '浏览器'))),
-      error && h('div', { className: 'v4-err-wrap' },
-        h(ErrorBanner, { error, onDismiss: () => setError(null) })),
-      h('div', { className: 'v4-thread', ref: threadRef, role: 'log' },
-        h('div', { className: 'v4-thread-inner' },
-          hasMore && h('button', { type: 'button', className: 'v4-ghost-btn v4-center', onClick: () => void loadOlder() }, '加载更早的消息'),
-          messages.length === 0 && !running && h('div', { className: 'v4-empty' },
-            h('div', { className: 'v4-empty-glyph' }, '•••'),
-            h('div', { className: 'v4-empty-title' }, `和 ${dot.name} 开始对话`),
-            h('div', { className: 'v4-muted' }, '支持话题归类、长期记忆、定时任务与图片附件')),
-          messages.map((msg) => h(MessageItem, {
-            key: msg.id,
-            message: msg,
-            run: msg.runId ? (runMap.get(msg.runId) || null) : null,
-            topicTitle: topicFilter === 'all' && msg.topicId ? (topicMap.get(msg.topicId) || '') : '',
-            onSelectTopic: (id) => { if (id) void changeFilter(id) },
-            onReply: (m) => {
-              const flat = m.content.replace(/\s+/g, ' ').trim()
-              setReplyTo({ id: m.id, excerpt: (flat.length > 60 ? flat.slice(0, 59).trimEnd() + '…' : flat) || '（图片）' })
-              setTargetTopicId(m.topicId || null)
-            },
-            onJumpTo: jumpTo,
-            markdownRenderer,
-            labels,
-          })),
-          running && h('div', { className: 'v4-stream-wrap' },
-            activeRun?.steps?.length && activeRun.steps.length > 0 && h('div', { className: 'v4-activity-list' },
-              activeRun.steps.slice(-4).map((s, i) => h('div', { key: i, className: 'v4-activity-item' },
-                h('span', null, s.status === 'running' ? '›_' : s.status === 'error' ? '✗' : '✓'),
-                h('span', null, s.name)))),
-            h('div', { className: 'v4-thinking-line' },
-              h('span', { className: 'v4-pulse' }),
-              h('span', null, elapsedText ? `正在处理，用时 ${elapsedText} …` : '正在思考…')),
-            streamText && h('div', { className: 'v4-msg is-assistant v4-stream' },
-              h(SafeMarkdown, { text: streamText, renderer: markdownRenderer, labels }))))),
-      h(Composer, {
-        draft,
-        onDraft: setDraft,
-        attachments,
-        onAttachments: setAttachments,
-        replyTo,
-        onClearReply: () => setReplyTo(null),
-        topics,
-        targetTopicId,
-        onTargetTopic: setTargetTopicId,
-        running,
-        sending,
-        connected,
-        dotName: dot.name,
-        messageCount: messages.length,
-        onSend: () => void send(),
-        onStop: () => void stop(),
-      })),
-    sidePanel === 'runs' && h(RunDrawer, {
-      runs,
-      topics,
-      onClose: () => setSidePanel(''),
-      markdownRenderer,
-      labels,
-    }),
-    sidePanel === 'mail' && h(MailboxPanel, { onClose: () => setSidePanel('') }),
-    sidePanel === 'browser' && h(BrowserPanel, { onClose: () => setSidePanel('') }),
-    settingsOpen && h(SettingsModal, {
-      dot,
-      memories,
-      schedules,
-      topics,
-      onSaveDot: async (patch) => { await api('/dot', { method: 'PATCH', body: patch }); setSettingsOpen(false) },
-      onAddMemory: (body) => void api('/memories', { method: 'POST', body }),
-      onDeleteMemory: (id) => void api(`/memories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-      onAddSchedule: (body) => void api('/schedules', { method: 'POST', body }),
-      onDeleteSchedule: (id) => void api(`/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-      onClose: () => setSettingsOpen(false),
-    }))
+  return h(SessionTemplate, {
+    dot,
+    connected,
+    running,
+    sending,
+    error,
+    onDismissError: () => setError(null),
+    topics,
+    topicFilter,
+    onChangeTopicFilter: (id) => { void changeFilter(id) },
+    messages,
+    hasMore,
+    onLoadOlder: () => { void loadOlder() },
+    streamText,
+    activeRun,
+    elapsedText,
+    draft,
+    onDraft: setDraft,
+    attachments,
+    onAttachments: setAttachments,
+    replyTo,
+    onReply: (m) => {
+      const flat = m.content.replace(/\s+/g, ' ').trim()
+      setReplyTo({ id: m.id, excerpt: (flat.length > 60 ? flat.slice(0, 59).trimEnd() + '…' : flat) || '（图片）' })
+      setTargetTopicId(m.topicId || null)
+    },
+    onClearReply: () => setReplyTo(null),
+    targetTopicId,
+    onTargetTopic: setTargetTopicId,
+    onSend: () => { void send() },
+    onStop: () => { void stop() },
+    threadRef,
+    onJumpTo: jumpTo,
+    runs,
+    memories,
+    schedules,
+    onSaveDot: async (patch) => {
+      const { data } = await api<{ dot?: DotProfile }>('/dot', { method: 'PATCH', body: patch })
+      if (data?.dot) setDot(data.dot)
+      else setDot((prev) => ({ ...prev, ...patch }))
+    },
+    onAddMemory: (body) => { void api('/memories', { method: 'POST', body }) },
+    onDeleteMemory: (id) => { void api(`/memories/${encodeURIComponent(id)}`, { method: 'DELETE' }) },
+    onAddSchedule: (body) => { void api('/schedules', { method: 'POST', body }) },
+    onDeleteSchedule: (id) => { void api(`/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' }) },
+    markdownRenderer,
+    labels,
+  })
 }

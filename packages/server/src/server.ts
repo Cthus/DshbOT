@@ -28,6 +28,8 @@ import { HEADER_REQUEST_ID, checkBearer, matchPath, readJson, sendJson } from '.
 import { createScheduler } from './scheduler.ts'
 import { createMailboxService } from './mailbox.ts'
 import { createBrowserService } from './browser.ts'
+import type { BrowserDriver } from './browser.ts'
+import { handleBrowserMcpRequest } from './browser/mcp.ts'
 
 export function createV4Server({
   dbPath,
@@ -36,6 +38,8 @@ export function createV4Server({
   timeZone = 'Asia/Hong_Kong',
   maxSteps = 12,
   tickMs = 30000,
+  browserDriver,
+  browserEnv,
 }: {
   dbPath: string
   apiToken: string
@@ -43,6 +47,8 @@ export function createV4Server({
   timeZone?: string
   maxSteps?: number
   tickMs?: number
+  browserDriver?: BrowserDriver
+  browserEnv?: NodeJS.ProcessEnv
 }) {
   const db = openDatabase(dbPath)
   db.runs.interruptRunning()
@@ -53,7 +59,12 @@ export function createV4Server({
   let activeAbort: AbortController | null = null
   let activeRunPromise: Promise<Run | null> | null = null
 
-  const browser = createBrowserService({ db })
+  const browser = createBrowserService({
+    db,
+    env: browserEnv ?? process.env,
+    emit: events.emit,
+    driver: browserDriver,
+  })
   const mailbox = createMailboxService({
     db,
     emit: events.emit,
@@ -97,6 +108,14 @@ export function createV4Server({
       maxSteps,
       services: {
         sendEmail: (args) => mailbox.send(args),
+        browser: {
+          status: () => browser.status(),
+          liveView: () => browser.liveView(),
+          listProfiles: () => browser.listProfiles(),
+          useProfile: (opts) => browser.useProfile({ ...opts, actor: 'agent' }),
+          execute: (input) => browser.execute({ ...input, actor: 'agent' } as Parameters<typeof browser.execute>[0]),
+          runScript: (input) => browser.runScript({ ...input, actor: 'agent' }),
+        },
       },
     }).finally(() => {
       if (activeAbort === controller) {
@@ -137,6 +156,20 @@ export function createV4Server({
 
     if (path === HEALTH_PATH && method === 'GET') {
       return sendJson(res, 200, { plugin: PRODUCT_NAME, version: API_VERSION, ready: true }, requestId)
+    }
+    const liveMatch = matchPath(path, '/live/browser/:token')
+    if (liveMatch && method === 'GET') {
+      if (!browser.verifyLiveToken(liveMatch.token)) {
+        return sendJson(res, 403, unauthorized('Live View 令牌无效或已过期').toJSON(), requestId)
+      }
+      const html = browser.renderLiveViewHtml()
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-length': Buffer.byteLength(html),
+      })
+      res.end(html)
+      return
     }
     if (!path.startsWith(API_PREFIX)) {
       return sendJson(res, 404, notFound(`接口不存在：${method} ${path}`, '请检查前后端版本是否一致（v4 使用 /api/v4/*）').toJSON(), requestId)
@@ -337,10 +370,76 @@ export function createV4Server({
     }
 
     if (sub === '/browser/status' && method === 'GET') {
-      return sendJson(res, 200, await browser.status())
+      return sendJson(res, 200, await browser.status(), requestId)
     }
     if (sub === '/browser/sleep' && method === 'POST') {
-      return sendJson(res, 200, await browser.sleep())
+      return sendJson(res, 200, await browser.sleep(), requestId)
+    }
+    if (sub === '/browser/live' && method === 'GET') {
+      return sendJson(res, 200, browser.liveView(), requestId)
+    }
+    if (sub === '/browser/takeover' && method === 'POST') {
+      const body = await readJson(req)
+      const session = browser.setTakeover({ active: Boolean(body.active) })
+      return sendJson(res, 200, { ok: true, session }, requestId)
+    }
+    if (sub === '/browser/profiles' && method === 'GET') {
+      return sendJson(res, 200, browser.listProfiles(), requestId)
+    }
+    if (sub === '/browser/profiles' && method === 'POST') {
+      const profile = browser.createProfile(await readJson(req))
+      return sendJson(res, 201, { profile }, requestId)
+    }
+    if (sub === '/browser/profiles/use' && method === 'POST') {
+      const body = await readJson(req)
+      const id = body.authProfileId === null || body.id === null
+        ? null
+        : (typeof body.authProfileId === 'string'
+          ? body.authProfileId
+          : (typeof body.id === 'string' ? body.id : undefined))
+      const name = typeof body.name === 'string' ? body.name : undefined
+      const result = await browser.useProfile({
+        id,
+        name,
+        navigate: body.navigate !== false,
+        actor: 'human',
+      })
+      return sendJson(res, 200, result, requestId)
+    }
+    const bpMatch = matchPath(sub, '/browser/profiles/:id')
+    if (bpMatch) {
+      if (method === 'PATCH') {
+        const profile = browser.updateProfile(bpMatch.id, await readJson(req))
+        return sendJson(res, 200, { profile }, requestId)
+      }
+      if (method === 'DELETE') {
+        const ok = browser.deleteProfile(bpMatch.id)
+        if (!ok) throw notFound('账号配置不存在')
+        return sendJson(res, 200, { ok: true }, requestId)
+      }
+    }
+    if (sub === '/browser/action' && method === 'POST') {
+      const body = await readJson(req)
+      const result = await browser.execute(body as unknown as Parameters<typeof browser.execute>[0])
+      return sendJson(res, 200, result, requestId)
+    }
+    if (sub === '/browser/script' && method === 'POST') {
+      const body = await readJson(req)
+      const result = await browser.runScript({
+        code: String(body.code ?? ''),
+        timeoutMs: typeof body.timeoutMs === 'number' ? body.timeoutMs : undefined,
+        actor: body.actor === 'human' ? 'human' : 'agent',
+      })
+      return sendJson(res, 200, result, requestId)
+    }
+    if (sub === '/browser/frame' && method === 'GET') {
+      const frame = browser.getFrame()
+      if (!frame) return sendJson(res, 404, notFound('暂无画面帧').toJSON(), requestId)
+      return sendJson(res, 200, frame, requestId)
+    }
+    if (sub === '/mcp/browser') {
+      await handleBrowserMcpRequest({ req, res, browser, requestId })
+      return
     }
 
     throw notFound('接口不存在')
@@ -374,6 +473,7 @@ export function createV4Server({
         activeAbort.abort()
         await activeRunPromise?.catch(() => {})
       }
+      browser.close()
       events.close()
       await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())))
       db.close()

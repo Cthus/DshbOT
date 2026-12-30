@@ -14,8 +14,8 @@ import {
   sendMail,
   testMailbox,
   validAddress,
-} from '../../../cloud/service/mail.js'
-import type { MailAddress, MailboxConfig } from '../../../cloud/service/mail.js'
+} from './mail.js'
+import type { MailAddress, MailboxConfig } from './mail.js'
 import type { AppDatabase } from './db/database.ts'
 
 function normalizeAddrList(value: unknown): MailAddress[] {

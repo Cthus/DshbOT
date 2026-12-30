@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_DOT, LIMITS, safeJsonParse } from '@dshbot/protocol'
 import type {
   Attachment,
+  BrowserAuthProfile,
+  BrowserAuthProfileInput,
   DotPatch,
   DotProfile,
   Memory,
@@ -94,6 +96,28 @@ const rowToSchedule = (row?: DbRow): Schedule | null => row ? ({
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 }) : null
+
+const rowToBrowserProfile = (row?: DbRow): BrowserAuthProfile | null => row ? ({
+  id: String(row.id),
+  name: String(row.name),
+  description: String(row.description || ''),
+  url: String(row.url || ''),
+  stealth: Boolean(row.stealth),
+  persistent: Boolean(row.persistent),
+  cookieCount: Number(row.cookie_count || 0),
+  originCount: Number(row.origin_count || 0),
+  lastRefreshedAt: row.last_refreshed_at === null || row.last_refreshed_at === undefined ? null : Number(row.last_refreshed_at),
+  createdAt: Number(row.created_at),
+  updatedAt: Number(row.updated_at),
+}) : null
+
+function summarizeStorageState(rawJson: string): { cookieCount: number; originCount: number } {
+  const parsed = safeJsonParse<{ cookies?: unknown[]; origins?: unknown[] } | null>(rawJson, null)
+  return {
+    cookieCount: Array.isArray(parsed?.cookies) ? parsed.cookies.length : 0,
+    originCount: Array.isArray(parsed?.origins) ? parsed.origins.length : 0,
+  }
+}
 
 export interface MailCreateInput {
   id?: string
@@ -446,6 +470,80 @@ export function openDatabase(dbPath: string) {
         )
         return id
       },
+    },
+
+    browserProfiles: {
+      list: (): BrowserAuthProfile[] =>
+        (db.prepare('SELECT * FROM browser_profiles ORDER BY updated_at DESC, created_at DESC').all() as DbRow[])
+          .map((r) => rowToBrowserProfile(r)!),
+      get: (id: string): BrowserAuthProfile | null =>
+        rowToBrowserProfile(db.prepare('SELECT * FROM browser_profiles WHERE id = ?').get(id) as DbRow | undefined),
+      getByName: (name: string): BrowserAuthProfile | null =>
+        rowToBrowserProfile(
+          db.prepare('SELECT * FROM browser_profiles WHERE lower(name) = lower(?)').get(name) as DbRow | undefined,
+        ),
+      getStorageState: (id: string): string => {
+        const row = db.prepare('SELECT storage_state_json FROM browser_profiles WHERE id = ?').get(id) as DbRow | undefined
+        return row?.storage_state_json ? String(row.storage_state_json) : ''
+      },
+      create: ({
+        id = `bp-${randomUUID()}`,
+        name,
+        description = '',
+        url = '',
+        stealth = false,
+        persistent = true,
+        storageStateJson = '',
+        now = Date.now(),
+      }: BrowserAuthProfileInput & { id?: string; storageStateJson?: string; now?: number }): BrowserAuthProfile => {
+        const summary = storageStateJson ? summarizeStorageState(storageStateJson) : { cookieCount: 0, originCount: 0 }
+        db.prepare(`
+          INSERT INTO browser_profiles(
+            id, name, description, url, stealth, persistent,
+            storage_state_json, cookie_count, origin_count, last_refreshed_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          id, name, description, url, stealth ? 1 : 0, persistent ? 1 : 0,
+          storageStateJson, summary.cookieCount, summary.originCount,
+          storageStateJson ? now : null, now, now,
+        )
+        return rowToBrowserProfile(db.prepare('SELECT * FROM browser_profiles WHERE id = ?').get(id) as DbRow)!
+      },
+      update: (
+        id: string,
+        patch: Partial<BrowserAuthProfileInput> & { storageStateJson?: string; lastRefreshedAt?: number | null },
+        now = Date.now(),
+      ): BrowserAuthProfile | null => {
+        const cur = db.prepare('SELECT * FROM browser_profiles WHERE id = ?').get(id) as DbRow | undefined
+        if (!cur) return null
+        const nextStorage = patch.storageStateJson !== undefined ? patch.storageStateJson : String(cur.storage_state_json || '')
+        const summary = patch.storageStateJson !== undefined
+          ? summarizeStorageState(nextStorage)
+          : { cookieCount: Number(cur.cookie_count || 0), originCount: Number(cur.origin_count || 0) }
+        const nextRefreshed = patch.lastRefreshedAt !== undefined
+          ? patch.lastRefreshedAt
+          : (patch.storageStateJson !== undefined ? now : (cur.last_refreshed_at as number | null))
+        db.prepare(`
+          UPDATE browser_profiles
+          SET name = ?, description = ?, url = ?, stealth = ?, persistent = ?,
+              storage_state_json = ?, cookie_count = ?, origin_count = ?, last_refreshed_at = ?, updated_at = ?
+          WHERE id = ?
+        `).run(
+          patch.name ?? String(cur.name),
+          patch.description ?? String(cur.description),
+          patch.url ?? String(cur.url),
+          patch.stealth === undefined ? Number(cur.stealth) : (patch.stealth ? 1 : 0),
+          patch.persistent === undefined ? Number(cur.persistent) : (patch.persistent ? 1 : 0),
+          nextStorage,
+          summary.cookieCount,
+          summary.originCount,
+          nextRefreshed,
+          now,
+          id,
+        )
+        return rowToBrowserProfile(db.prepare('SELECT * FROM browser_profiles WHERE id = ?').get(id) as DbRow | undefined)
+      },
+      delete: (id: string): boolean => db.prepare('DELETE FROM browser_profiles WHERE id = ?').run(id).changes > 0,
     },
   }
 }

@@ -7,6 +7,7 @@ import {
 import { badRequest } from './errors.ts'
 import type {
   Attachment,
+  BrowserAuthProfileInput,
   DotPatch,
   MemoryInput,
   MemoryKind,
@@ -183,4 +184,41 @@ export function validateDotPatch(body: unknown): DotPatch {
     }
   }
   return patch
+}
+
+export function validateBrowserProfileInput(
+  body: unknown,
+  { requireName = true }: { requireName?: boolean } = {},
+): Partial<BrowserAuthProfileInput> & { name?: string } {
+  if (!body || typeof body !== 'object') throw badRequest('请求体无效')
+  const rec = body as Record<string, unknown>
+  const out: Partial<BrowserAuthProfileInput> & { name?: string } = {}
+  if (rec.name !== undefined || requireName) {
+    const name = String(rec.name ?? '').trim().slice(0, LIMITS.MAX_BROWSER_PROFILE_NAME)
+    if (!name) throw badRequest('账号配置名称不能为空')
+    out.name = name
+  }
+  if (rec.description !== undefined) {
+    out.description = String(rec.description ?? '').trim().slice(0, LIMITS.MAX_BROWSER_PROFILE_DESC)
+  }
+  if (rec.url !== undefined) {
+    const rawUrl = String(rec.url ?? '').trim()
+    if (!rawUrl) {
+      out.url = ''
+    } else {
+      let parsed: URL
+      try {
+        parsed = new URL(rawUrl)
+      } catch {
+        throw badRequest('账号配置 URL 格式无效')
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw badRequest('账号配置 URL 仅支持 http/https')
+      }
+      out.url = parsed.toString()
+    }
+  }
+  if (rec.stealth !== undefined) out.stealth = Boolean(rec.stealth)
+  if (rec.persistent !== undefined) out.persistent = Boolean(rec.persistent)
+  return out
 }
